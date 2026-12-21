@@ -203,7 +203,8 @@ function renderFinal() {
   const v = Date.now();
   $("longPreview").src = `/media/previews/longform.mp4?v=${v}`;
   $("fDur").textContent = fmt(S.edl.duration); $("fRemoved").textContent = fmt(S.edl.removed);
-  $("fLufs").textContent = S.edl.loudness ? `${S.edl.loudness.input_i} → ${S.edl.loudness.output_i ?? "-14"}` : "–";
+  const L = S.edl.loudness || {};
+  $("fLufs").textContent = L.output_lufs != null ? `${L.input_lufs ?? "?"} → ${L.output_lufs}` : "–";
   const clips = $("clips"); clips.textContent = "";
   for (const s of S.shorts) {
     const box = el("div", "clip panel" + (s.selected ? "" : " off")); box.dataset.id = s.id;
@@ -256,7 +257,11 @@ async function save(approved) {
 }
 
 // 저장만 하면 승인은 해제된다. 내용이 바뀌었으니 다시 확인하고 승인해야 한다.
-$("save").addEventListener("click", () => save(false));
+$("save").addEventListener("click", () => {
+  const approved = tab === "cuts" ? S.project.stages.cut_review : S.project.stages.final_review;
+  if (approved && !confirm("저장하면 기존 승인이 해제됩니다. 계속할까요?")) return;
+  save(false);
+});
 $("approve").addEventListener("click", () => {
   if (tab === "cuts" && S.project.stages.edit && !confirm("컷을 다시 승인하면 이후 산출물(편집본·미리보기)을 다시 만들어야 합니다. 계속할까요?")) return;
   save(true);

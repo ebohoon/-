@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 
 from . import ffmpeg as ff
 from .project import Project
 from .timeline import TimeMap, keeps_from_cuts, remap_words
+
+log = logging.getLogger("autoedit.edit")
 
 
 def approved_cuts(candidates: list[dict], review: dict) -> list[tuple[float, float]]:
@@ -68,6 +71,13 @@ def measure_loudness(source: str, graph: str, label: str, a, script_path) -> dic
     return data
 
 
+def measure_output(path) -> float | None:
+    """결과물의 실제 통합 음량(LUFS)."""
+    proc = ff.ffmpeg(["-i", str(path), "-vn", "-af", "ebur128", "-f", "null", "-"])
+    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", proc.stderr)
+    return float(m[-1]) if m else None
+
+
 def edit(proj: Project) -> dict:
     cfg = proj.cfg
     ff.protect(file=proj.source)
@@ -107,6 +117,11 @@ def edit(proj: Project) -> dict:
         proj.p("edited.mp4"),
     )
 
+    measured = measure_output(proj.p("edited.mp4"))
+    if measured is not None and cfg.audio.normalize and abs(measured - cfg.audio.target_lufs) > 1.0:
+        # 피크가 큰 음성은 True Peak 한도 때문에 목표 음량까지 올리지 못한다.
+        log.warning("음량 %.1f LUFS (목표 %.1f). 피크 제한으로 목표에 못 미쳤습니다.", measured, cfg.audio.target_lufs)
+
     tm = TimeMap(keeps)
     edl = {
         "fps": info["fps"],
@@ -114,7 +129,7 @@ def edit(proj: Project) -> dict:
         "duration": round(tm.duration, 3),
         "removed": round(info["duration"] - tm.duration, 3),
         "keeps": [{"start": s, "end": e} for s, e in keeps],
-        "loudness": loud,
+        "loudness": {"input_lufs": float(loud["input_i"]) if loud else None, "output_lufs": measured},
     }
     proj.write("edl.json", edl)
     # 편집본이 바뀌면 이전 얼굴 추적 결과는 쓸 수 없다.

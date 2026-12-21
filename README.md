@@ -1,0 +1,125 @@
+# autoedit — AI 영상 편집 자동화
+
+토킹헤드 원본 영상을 넣으면 **컷 편집 → 자막 → 숏폼 → 업로드 정보**까지 만들어 주는 로컬 파이프라인.
+지적이고 차분한 인사이트 콘텐츠를 기준으로 설계했다: 효과음·줌·이모지 없이, 깔끔한 컷과 읽기 편한 자막만 남긴다.
+
+- 원본 영상은 절대 수정하지 않는다 (입력 폴더는 코드 수준에서 쓰기 차단).
+- AI 는 제안만 한다. **컷 적용 전**과 **최종 렌더 전**, 두 번 사람이 검수·승인한다.
+- 편집 스타일은 `config/styles/*.yaml` 에서 바꾼다.
+
+설계 상세: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+
+## 설치
+
+```bash
+# 필수: Python 3.10+, FFmpeg (libass 포함)
+pip install -e ".[all]"          # faster-whisper, mediapipe, anthropic, kiwipiepy 포함
+
+# 선택: Remotion 렌더러를 쓸 때만 (Node 18+)
+cd remotion && npm install
+```
+
+한글 폰트가 필요하다. 기본값은 Pretendard 이며, 없으면 `font_fallbacks` 순서로 설치된 폰트를 고른다.
+
+## 사용 흐름
+
+```bash
+# 0) 원본을 input/ 에 넣는다
+autoedit scan                      # 인식된 영상 목록
+
+# 1) 분석: 음성 인식 + 삭제 후보 탐지
+autoedit analyze                   # 신규 영상 전체 (또는: autoedit analyze 파일명)
+
+# 2) 컷 검수 (브라우저) — 후보를 재생해 보며 삭제/유지 결정 후 [컷 승인]
+autoedit review <프로젝트>
+
+# 3) 빌드: 컷 편집·음량 정규화 → 자막 → 숏폼 후보 → 제목/설명/해시태그 → 미리보기
+autoedit build <프로젝트>
+
+# 4) 최종 검수 (브라우저) — 미리보기 확인, 숏폼 선택, 제목·설명 수정 후 [최종 승인]
+autoedit review <프로젝트>
+
+# 5) 플랫폼별 렌더링
+autoedit render <프로젝트>          # output/<프로젝트>/youtube|youtube_shorts|instagram_reels/
+```
+
+| 명령 | 설명 |
+|---|---|
+| `autoedit status` | 프로젝트별 현재 단계와 다음에 실행할 명령 |
+| `autoedit watch` | 입력 폴더를 감시하며 새 영상을 자동 분석(검수 대기 상태까지) |
+| `autoedit build <p> --from captions` | 특정 단계부터 다시 (`edit` `captions` `shorts` `metadata` `preview`) |
+| `autoedit render <p> --platform youtube` | 특정 플랫폼만 렌더링 |
+| `autoedit approve <p> cuts\|final` | 화면 없이 승인 (자동화용) |
+
+### 결과물
+
+```
+output/<프로젝트>/
+├── youtube/           <프로젝트>.mp4 (16:9, 자막 포함) · .srt · .txt (제목/설명/챕터/해시태그)
+├── youtube_shorts/    <프로젝트>_s1_<제목>.mp4 (9:16) · .txt
+└── instagram_reels/   <프로젝트>_s1_<제목>.mp4 (9:16, 하단 안전영역 확대) · .txt
+```
+
+## 설정
+
+**파이프라인** — `config/config.yaml`
+
+| 항목 | 용도 |
+|---|---|
+| `transcribe.model` | `large-v3`(정확) ↔ `medium`/`small`(빠름). `initial_prompt` 에 고유명사를 넣으면 인식률 향상 |
+| `detect.silence.*` | 무음 기준(dB·길이)과 컷 앞뒤 호흡. 호흡이 급하게 느껴지면 `keep_padding` 을 키운다 |
+| `detect.filler.strict / soft` | 기본 삭제할 추임새 / 후보로만 올릴 습관어 |
+| `audio.target_lufs` | 목표 음량 (기본 -14 LUFS) |
+| `shorts.*` | 숏폼 개수·길이 범위 |
+| `llm.provider` | `anthropic` 으로 두면 숏폼 선정과 제목·설명·해시태그를 Claude 가 작성 |
+| `render.renderer` | `ffmpeg`(빠름) / `remotion`(React 컴포넌트 기반, 디자인 확장 용이) |
+| `render.platforms` | 플랫폼별 해상도·길이 제한·자막 안전영역. 항목을 추가하면 새 플랫폼이 된다 |
+
+**스타일** — `config/styles/<이름>.yaml`, `config.yaml` 의 `style:` 로 선택
+
+| 항목 | 용도 |
+|---|---|
+| `font_family`, `font_weight` | 자막 폰트 |
+| `text_color`, `highlight_color` | 본문·강조 색 (기본: 따뜻한 흰색 + 채도 낮은 골드) |
+| `box_opacity` | 자막 뒤 반투명 박스. 0 이면 외곽선만 |
+| `fade_ms` | 자막 등장·퇴장 페이드 |
+| `caption` / `caption_short` | 롱폼·숏폼별 글자 크기, 줄당 글자 수, 위치 |
+| `keywords.*` | 줄당 강조 개수, 재강조 간격, 항상/절대 강조할 단어 |
+| `title_bar` | 숏폼 상단 주제 한 줄 |
+
+새 스타일은 파일을 복사해 값만 바꾸면 된다 (`minimal_outline.yaml` 참고).
+
+### LLM 사용 (선택)
+
+```bash
+pip install -e ".[llm]"
+ant auth login            # 또는 ANTHROPIC_API_KEY 설정
+# config.yaml → llm.provider: anthropic
+```
+
+LLM 호출이 실패하거나 꺼져 있으면 휴리스틱 결과로 자동 대체된다. 대본 텍스트만 전송하며 영상·음성은 로컬에서만 처리한다.
+
+### Remotion 렌더러 (선택)
+
+```bash
+# config.yaml → render.renderer: remotion
+cd remotion && npm run studio     # 자막 디자인을 브라우저에서 확인·수정
+```
+
+Remotion 이 헤드리스 브라우저를 내려받지 못하는 환경이면 `render.browser_executable` 에 Chrome 경로를 지정한다.
+FFmpeg 렌더러보다 느리지만(실측 약 3배 시간), 자막 박스·타이틀을 React 컴포넌트로 자유롭게 확장할 수 있다.
+
+## 테스트
+
+```bash
+pip install -e ".[dev]" && pytest
+```
+
+단위 테스트와, 합성 영상을 실제 FFmpeg 로 처리하는 E2E 테스트(검수 게이트·원본 보호 포함)가 들어 있다.
+
+## 알아둘 점
+
+- Whisper 는 추임새를 받아쓰지 않는 경우가 있다. 그런 구간은 무음이 아니어서 후보에 안 잡히므로 검수 화면의 **수동 컷**으로 지정한다.
+- 문장 재시작 탐지는 유사한 문장이 연달아 나오는 대본(나열식 설명)에서 오탐할 수 있다. 검수 화면에서 유지로 바꾸면 된다.
+- 피크가 큰 음성은 True Peak 한도 때문에 목표 음량에 못 미칠 수 있다. 실제 측정값은 최종 검수 화면에 표시된다.
+- 얼굴이 검출되지 않는 구간은 직전 위치를 유지하고, 전혀 없으면 중앙 크롭한다.
