@@ -1,0 +1,14 @@
+# 박스 없이 외곽선만 쓰는 더 가벼운 변형. config.yaml 의 style 을 minimal_outline 로 바꾸면 적용된다.
+name: minimal_outline
+font_family: Pretendard
+font_weight: 600
+text_color: "#FFFFFF"
+highlight_color: "#9CC3E6"
+box_opacity: 0
+outline_width: 0.004
+fade_ms: 0
+keywords:
+  max_per_line: 1
+  highlight_numbers: false
+title_bar:
+  enabled: false

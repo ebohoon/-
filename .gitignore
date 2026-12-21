@@ -1,0 +1,14 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+node_modules/
+# 영상·산출물은 저장소에 올리지 않는다
+input/*
+!input/.gitkeep
+workspace/
+output/
+models/
+remotion/out/
+remotion/public/
+.env

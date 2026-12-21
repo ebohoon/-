@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autoedit"
+version = "0.1.0"
+description = "지적이고 차분한 인사이트 콘텐츠를 위한 AI 영상 편집 자동화 파이프라인"
+requires-python = ">=3.10"
+dependencies = ["pydantic>=2.5", "pyyaml>=6", "numpy>=1.24"]
+
+[project.optional-dependencies]
+asr = ["faster-whisper>=1.0"]
+vision = ["mediapipe>=0.10.14", "opencv-python-headless>=4.8"]
+llm = ["anthropic>=1.0"]
+nlp = ["kiwipiepy>=0.17"]
+all = ["autoedit[asr,vision,llm,nlp]"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+autoedit = "autoedit.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["autoedit*"]
+
+[tool.setuptools.package-data]
+autoedit = ["review/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

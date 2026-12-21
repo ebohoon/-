@@ -1,0 +1,47 @@
+# 지적이고 차분한 인사이트 콘텐츠용 스타일
+# 원칙: 움직임 최소, 색은 두 가지(본문·강조), 강조는 줄당 한 번.
+name: calm_insight
+
+font_family: Pretendard
+font_fallbacks: ["Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic"]
+font_weight: 600
+
+text_color: "#F5F3EE"        # 순백보다 눈이 편한 따뜻한 흰색
+highlight_color: "#E3C68A"   # 채도 낮은 골드. 형광색을 쓰지 않는다
+highlight_weight: 700
+box_color: "#101418"
+box_opacity: 0.55            # 0 이면 박스 없이 외곽선만
+outline_color: "#101418"
+outline_width: 0.0022
+fade_ms: 140                 # 등장·퇴장은 짧은 페이드만 (팝·바운스 없음)
+letter_spacing: -0.01
+line_height: 1.32
+
+caption:                     # 롱폼(16:9)
+  font_size: 0.044           # 영상 높이 대비 → 1080p 에서 약 48px
+  max_chars: 22
+  max_lines: 2
+  bottom_margin: 0.085
+  min_duration: 0.9
+  max_duration: 5.0
+  linger: 0.25
+
+caption_short:               # 숏폼(9:16)
+  font_size: 0.034           # 1920 높이에서 약 65px
+  max_chars: 13
+  max_lines: 2
+  bottom_margin: 0.06        # 플랫폼별 safe_bottom 위에 더해진다
+
+keywords:
+  max_per_line: 1
+  top_k: 12
+  repeat_gap: 20             # 같은 키워드는 20초 안에 다시 강조하지 않는다
+  highlight_numbers: true
+  always: []                 # 항상 강조할 단어
+  never: []                  # 강조하지 않을 단어
+
+title_bar:                   # 숏폼 상단 주제 한 줄
+  enabled: true
+  font_size: 0.030
+  top_margin: 0.11
+  max_chars: 16
