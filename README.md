@@ -107,7 +107,7 @@ cd remotion && npm run studio     # 자막 디자인을 브라우저에서 확�
 ```
 
 Remotion 이 헤드리스 브라우저를 내려받지 못하는 환경이면 `render.browser_executable` 에 Chrome 경로를 지정한다.
-FFmpeg 렌더러보다 느리지만(실측 약 3배 시간), 자막 박스·타이틀을 React 컴포넌트로 자유롭게 확장할 수 있다.
+FFmpeg 렌더러보다 느리지만(데모 실측 약 7배), 자막 박스·타이틀을 React 컴포넌트로 자유롭게 확장할 수 있다.
 
 ## 테스트
 
