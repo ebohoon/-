@@ -186,15 +186,16 @@ def to_ass(cues: list[dict], style: StyleCfg, width: int, height: int, kind: str
     text_c = _ass_color(style.text_color)
     hl_c = _ass_color(style.highlight_color)
     bold = -1 if style.font_weight >= 600 else 0
+    back_c = _ass_color(style.outline_color)
     if style.box_opacity > 0:
-        # BorderStyle 3: 글자 뒤 반투명 박스. Outline 값이 박스 여백이 된다.
-        border, pad = 3, round(size * 0.22, 1)
+        # BorderStyle 4(libass): 줄 전체 뒤에 박스 하나. 3 은 강조색이 바뀌는 지점마다
+        # 박스가 따로 그려져 겹친 부분이 얼룩진다. Shadow 값이 박스 여백이 된다.
+        border, pad, shadow = 4, 0, round(size * 0.22, 1)
         outline_c = _ass_color(style.box_color, style.box_opacity)
-        shadow = 0
+        back_c = outline_c
     else:
-        border, pad = 1, round(outline, 1)
+        border, pad, shadow = 1, round(outline, 1), 0
         outline_c = _ass_color(style.outline_color)
-        shadow = 0
     spacing = round(style.letter_spacing * size, 2)
     fmt = "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"
     side = round(width * 0.06)
@@ -209,7 +210,7 @@ def to_ass(cues: list[dict], style: StyleCfg, width: int, height: int, kind: str
         "",
         "[V4+ Styles]",
         fmt,
-        f"Style: Cap,{font},{size},{text_c},{text_c},{outline_c},{outline_c},{bold},0,0,0,100,100,{spacing},0,{border},{pad},{shadow},2,{side},{side},{margin_v},1",
+        f"Style: Cap,{font},{size},{text_c},{text_c},{outline_c},{back_c},{bold},0,0,0,100,100,{spacing},0,{border},{pad},{shadow},2,{side},{side},{margin_v},1",
         f"Style: Title,{font},{round(tb.font_size * height)},{text_c},{text_c},{_ass_color(style.outline_color)},{_ass_color(style.outline_color)},-1,0,0,0,100,100,{spacing},0,1,{round(outline, 1)},0,8,{side},{side},{round(tb.top_margin * height)},1",
         "",
         "[Events]",
