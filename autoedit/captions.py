@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import math
+import os
 import subprocess
 
 from .config import CaptionStyle, KeywordStyle, StyleCfg
@@ -156,6 +157,8 @@ def resolve_font(style: StyleCfg) -> str:
     for name in [style.font_family, *style.font_fallbacks]:
         if name.lower() in fonts:
             return name
+    if not fonts and os.name == "nt":
+        return "Malgun Gothic"  # fontconfig 가 없는 Windows: 항상 있는 한글 폰트
     return style.font_family
 
 
@@ -177,7 +180,11 @@ def _esc(text: str) -> str:
     return text.replace("\\", "").replace("{", "(").replace("}", ")")
 
 
-def to_ass(cues: list[dict], style: StyleCfg, width: int, height: int, kind: str, safe_bottom: float = 0.0, title: str = "") -> str:
+def to_ass(
+    cues: list[dict], style: StyleCfg, width: int, height: int, kind: str, safe_bottom: float = 0.0, title: str = "",
+    boxed: list[tuple[float, float]] = (),
+) -> str:
+    """boxed: 자막 뒤에 상자를 깔 시간 구간(자료 영상처럼 배경이 밝거나 복잡한 장면)."""
     cs = style.caption_short if kind == "short" else style.caption
     font = resolve_font(style)
     size = round(cs.font_size * height)
@@ -211,6 +218,7 @@ def to_ass(cues: list[dict], style: StyleCfg, width: int, height: int, kind: str
         "[V4+ Styles]",
         fmt,
         f"Style: Cap,{font},{size},{text_c},{text_c},{outline_c},{back_c},{bold},0,0,0,100,100,{spacing},0,{border},{pad},{shadow},2,{side},{side},{margin_v},1",
+        f"Style: CapBox,{font},{size},{text_c},{text_c},{_ass_color(style.box_color, 0.6)},{_ass_color(style.box_color, 0.6)},{bold},0,0,0,100,100,{spacing},0,4,0,{round(size * 0.22, 1)},2,{side},{side},{margin_v},1",
         f"Style: Title,{font},{round(tb.font_size * height)},{text_c},{text_c},{_ass_color(style.outline_color)},{_ass_color(style.outline_color)},-1,0,0,0,100,100,{spacing},0,1,{round(outline, 1)},0,8,{side},{side},{round(tb.top_margin * height)},1",
         "",
         "[Events]",
@@ -228,7 +236,9 @@ def to_ass(cues: list[dict], style: StyleCfg, width: int, height: int, kind: str
                     txt = _esc(t["text"])
                     parts.append(f"{{\\c{hl_c[:2] + hl_c[4:]}&}}{txt}{{\\c{text_c[:2] + text_c[4:]}&}}" if t["hl"] else txt)
                 rows.append(" ".join(parts))
-            lines.append(f"Dialogue: 0,{_ass_time(c['start'])},{_ass_time(c['end'])},Cap,,0,0,0,,{fade}{'\\N'.join(rows)}")
+            mid = (c["start"] + c["end"]) / 2
+            name = "CapBox" if any(a <= mid < b for a, b in boxed) else "Cap"
+            lines.append(f"Dialogue: 0,{_ass_time(c['start'])},{_ass_time(c['end'])},{name},,0,0,0,,{fade}{'\\N'.join(rows)}")
     return "\n".join(lines) + "\n"
 
 

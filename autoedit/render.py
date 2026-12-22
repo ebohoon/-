@@ -90,7 +90,8 @@ def render_clip(proj: Project, job: dict, out: Path, *, preview: bool = False) -
     bar = job.get("bar", "") if pf.kind == "short" else ""
     if not use_remotion:
         ass = work / "captions.ass"
-        ass.write_text(to_ass(cues, style, w, h, pf.kind, pf.safe_bottom, bar), encoding="utf-8")
+        boxed = [(a - start, b - start) for a, b in stats.get("footage", [])]
+        ass.write_text(to_ass(cues, style, w, h, pf.kind, pf.safe_bottom, bar, boxed), encoding="utf-8")
         vf += f",subtitles='{_esc_filter_path(ass)}'"
 
     enc = (

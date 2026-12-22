@@ -95,6 +95,33 @@ def cmd_watch(cfg, args):
         pass
 
 
+def cmd_cards(cfg, args) -> int:
+    from . import compose
+
+    pipeline.setup(cfg)
+    for f in compose.cards(Project.load(cfg, args.project)):
+        print(f)
+    return 0
+
+
+def cmd_slides(cfg, args) -> int:
+    from . import compose
+
+    pipeline.setup(cfg)
+    proj = Project.load(cfg, args.project)
+    if not proj.p("slides.md").exists():
+        print("slides.md 가 없습니다. layout.enabled: true 로 build 를 먼저 실행하세요.")
+        return 1
+    draft = compose.draft_slides(proj)
+    if not draft:
+        print("초안을 만들지 못했습니다. config.yaml 의 llm.provider 와 ANTHROPIC_API_KEY 를 확인하세요.")
+        return 1
+    with proj.p("slides.md").open("a", encoding="utf-8") as f:
+        f.write("\n<!-- 아래는 자동 초안입니다. 고치거나 지운 뒤 build --from scenes -->\n" + draft)
+    print(f"초안을 추가했습니다: {proj.p('slides.md')}\n확인·수정 후: autoedit build {proj.id} --from scenes")
+    return 0
+
+
 def cmd_thumbnail(cfg, args) -> int:
     from . import compose
 
@@ -173,6 +200,14 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_render)
 
     sub.add_parser("status", help="프로젝트별 진행 상태").set_defaults(fn=cmd_status)
+
+    p = sub.add_parser("cards", help="인스타그램 카드뉴스(장표를 1080×1350 이미지로)")
+    p.add_argument("project")
+    p.set_defaults(fn=cmd_cards)
+
+    p = sub.add_parser("slides", help="LLM 으로 slides.md 초안 추가(llm.provider 필요)")
+    p.add_argument("project")
+    p.set_defaults(fn=cmd_slides)
 
     p = sub.add_parser("thumbnail", help="썸네일 생성(레이아웃 사용 프로젝트)")
     p.add_argument("project")

@@ -240,20 +240,27 @@ def _wrap(draw, text: str, font, bold_font, max_width: float) -> list[list[tuple
     return lines
 
 
-def draw_slide(style: StyleCfg, slide: dict, w: int, h: int, kind: str, out: Path) -> Path:
-    """장표 한 장(투명 배경). 상자 없이 글자와 가는 선만 쓴다."""
+def draw_slide(style: StyleCfg, slide: dict, w: int, h: int, kind: str, out: Path, geom: dict | None = None, base: Path | None = None) -> Path:
+    """장표 한 장(투명 배경). 상자 없이 글자와 가는 선만 쓴다.
+
+    geom 으로 위치·크기를 바꾸고 base(배경 이미지) 위에 그리면 카드뉴스가 된다.
+    """
     from PIL import Image, ImageDraw
 
     L, B = style.layout, style.brand
     short = kind == "short"
-    x0 = (L.short_slide_x if short else L.slide_x) * w
-    y = (L.short_slide_y if short else L.slide_y) * h
-    width = (L.short_slide_width if short else L.slide_width) * w
-    title_px = (L.short_title_size if short else L.title_size) * h
-    body_px = (L.short_body_size if short else L.body_size) * h
-    note_px = (L.short_note_size if short else L.note_size) * h
+    g = {
+        "x": L.short_slide_x if short else L.slide_x, "y": L.short_slide_y if short else L.slide_y,
+        "width": L.short_slide_width if short else L.slide_width,
+        "title": L.short_title_size if short else L.title_size,
+        "body": L.short_body_size if short else L.body_size,
+        "note": L.short_note_size if short else L.note_size,
+        **(geom or {}),
+    }
+    x0, y, width = g["x"] * w, g["y"] * h, g["width"] * w
+    title_px, body_px, note_px = g["title"] * h, g["body"] * h, g["note"] * h
 
-    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    img = Image.open(base).convert("RGBA") if base else Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     text, muted, accent = _rgb(B.text), _rgb(B.muted), _rgb(B.accent)
 
@@ -289,13 +296,13 @@ def draw_slide(style: StyleCfg, slide: dict, w: int, h: int, kind: str, out: Pat
     return out
 
 
-def draw_statement(style: StyleCfg, slide: dict, w: int, h: int, kind: str, bg: Path, out: Path) -> Path:
+def draw_statement(style: StyleCfg, slide: dict, w: int, h: int, kind: str, bg: Path, out: Path, size: float | None = None) -> Path:
     """C: 화면 가운데 큰 문장 하나(불투명 배경)."""
     from PIL import Image, ImageDraw
 
     L, B = style.layout, style.brand
     short = kind == "short"
-    px = (L.short_statement_size if short else L.statement_size) * h
+    px = (size or (L.short_statement_size if short else L.statement_size)) * h
     width = (L.short_statement_width if short else L.statement_width) * w
     img = Image.open(bg).convert("RGBA")
     d = ImageDraw.Draw(img)
@@ -453,7 +460,8 @@ def stage(proj: Project, kind: str, w: int, h: int, fps: float, start: float, en
     for k, (label, a, b) in enumerate(top):
         graph.append(f"[st{k}][{label}]overlay=0:0:eof_action=pass:enable='between(t,{a:.3f},{b:.3f})'[st{k + 1}]")
     graph.append(f"[st{len(top)}]setsar=1[stage]")
-    return inputs, ";".join(graph), {"mode": "layout", "slides": len(slides), "layouts": sorted({"A", *(s["layout"] for s in slides)}), "person_cx": person["cx"]}
+    return inputs, ";".join(graph), {"mode": "layout", "slides": len(slides), "layouts": sorted({"A", *(s["layout"] for s in slides)}), "person_cx": person["cx"],
+        "footage": [[s["start"], s["end"]] for s in slides if s["layout"] == "D"]}
 
 
 # ---------------------------------------------------------------- 썸네일
@@ -479,8 +487,14 @@ def thumbnail(proj: Project, text: str | None = None, at: float | None = None, o
         return Image.open(work / name)
 
     person = grab("edited.mp4", "frame.png", "rgb24").convert("RGBA")
-    person.putalpha(grab("alpha.mp4", "alpha.png", "gray").convert("L"))
     st = (proj.read("matte.json", {}) or {}).get("person", {})
+    alpha = np.array(grab("alpha.mp4", "alpha.png", "gray").convert("L"), np.float32)
+    k = max(2, int(alpha.shape[1] * 0.09))  # 프레임 옆면에 잘린 어깨는 흐리게 지운다
+    if st.get("left", 0.5) < 0.03:
+        alpha[:, :k] *= np.linspace(0, 1, k) ** 1.5
+    if st.get("right", 0.5) > 0.97:
+        alpha[:, -k:] *= np.linspace(1, 0, k) ** 1.5
+    person.putalpha(Image.fromarray(alpha.astype(np.uint8), "L"))
     # 머리 꼭대기가 위에서 8% 에 오도록 키우고, 인물 중심을 화면 오른쪽 72% 지점에 둔다.
     scale = (0.92 * H) / (person.height * max(0.2, 1 - st.get("top", 0.0)))
     person = person.resize((round(person.width * scale), round(person.height * scale)), Image.LANCZOS)
@@ -510,3 +524,78 @@ def thumbnail(proj: Project, text: str | None = None, at: float | None = None, o
     out.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out)
     return out
+
+
+# ---------------------------------------------------------------- 카드뉴스·장표 초안
+
+
+def cards(proj: Project) -> list[Path]:
+    """인스타그램 카드뉴스(1080×1350). 표지 + 장표(B)·문장(C)을 같은 브랜드 양식으로 다시 그린다."""
+    from PIL import Image, ImageDraw
+
+    style = proj.cfg.style_cfg
+    W, H = 1080, 1350
+    slides = [s for s in (proj.read("scenes.json", {}) or {}).get("slides", []) if s["layout"] in ("B", "C")]
+    if not slides:
+        raise RuntimeError("장표가 없습니다. slides.md 에 장표를 쓰고 build --from scenes 를 실행하세요.")
+    meta = proj.read("metadata.json", {}) or {}
+    out_dir = proj.output_dir / "instagram_cards"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    work = proj.p("render") / "cards"
+    work.mkdir(parents=True, exist_ok=True)
+    bg = draw_background(style, W, H, work / "background.png")
+    cover = {"layout": "C", "title": meta.get("title") or proj.id, "note": proj.cfg.metadata.channel_name}
+    geom = {"x": 0.09, "y": 0.26, "width": 0.82, "title": 0.066, "body": 0.040, "note": 0.022}
+    files = []
+    for n, s in enumerate([cover, *slides], 1):
+        out = out_dir / f"{n:02d}.png"
+        if s["layout"] == "C":
+            draw_statement(style, s, W, H, "short", bg, out, size=0.072)
+        else:
+            draw_slide(style, s, W, H, "short", out, geom=geom, base=bg)
+        img = Image.open(out).convert("RGB")
+        d = ImageDraw.Draw(img)
+        d.text((W * 0.09, H * 0.93), f"{n} / {len(slides) + 1}", font=_font(style, H * 0.017, False), fill=_rgb(style.brand.muted))
+        img.save(out)
+        files.append(out)
+    return files
+
+
+def draft_slides(proj: Project) -> str | None:
+    """LLM 으로 slides.md 초안을 만든다(llm.provider 가 켜져 있을 때). 사람은 고치기만 하면 된다."""
+    from pydantic import BaseModel, Field
+
+    from . import llm
+
+    class Scene(BaseModel):
+        layout: str = Field(description="B(장표) 또는 C(풀스크린 문장)")
+        quote: str = Field(description="이 장면이 시작될 때 화자가 실제로 말하는 문구. 대본에 있는 그대로 3~6어절")
+        title: str = Field(description="B: 장표 제목(20자 이내). C: 화면에 띄울 핵심 문장(24자 이내). 강조할 한 단어는 **로 감싼다")
+        bullets: list[str] = Field(default_factory=list, description="B 만. 2~3개, 각 22자 이내")
+
+    class Draft(BaseModel):
+        scenes: list[Scene]
+
+    words = proj.read("transcript_edited.json")["words"]
+    duration = proj.read("edl.json")["duration"]
+    sents = split_sentences(words)
+    transcript = "\n".join(f"[{int(s['start'] // 60):02d}:{int(s['start'] % 60):02d}] {s['text']}" for s in sents)
+    count = max(2, round(duration / 45))
+    system = (
+        "당신은 지식·인사이트 영상의 편집 구성을 돕는다. 화자의 말을 바꾸거나 대본에 없는 사실·수치를 만들지 않는다. "
+        "화면은 미니멀하다: 장표는 화자가 구조(목록·대비·단계)를 설명할 때만, 풀스크린 문장은 영상의 핵심 주장에만 쓴다."
+    )
+    prompt = (
+        f"아래 대본에서 장표(B)와 풀스크린 문장(C)을 합쳐 {count}개 안팎으로 제안하라. C 는 전체의 1/4 이하.\n"
+        "오프닝 15초에는 넣지 않는다. 장면 사이는 20초 이상 띄운다.\n\n" + transcript
+    )
+    res = llm.ask(proj.cfg.llm, system, prompt, Draft)
+    if res is None:
+        return None
+    blocks = []
+    for sc in res.scenes:
+        if _find_phrase(words, sc.quote) is None:
+            continue  # 대본에 없는 문구를 기준으로 삼은 장면은 버린다
+        tag = "[C] " if sc.layout.upper().startswith("C") else ""
+        blocks.append("\n".join([f'## "{sc.quote}" | {tag}{sc.title}', *(f"- {b}" for b in ([] if tag else sc.bullets[:3]))]))
+    return "\n\n".join(blocks) + "\n" if blocks else None

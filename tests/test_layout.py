@@ -142,5 +142,29 @@ def test_layout_pipeline_composites_person_and_slide(cfg, monkeypatch):
     assert is_bg(c[300, 320]) and (np.abs(c[140:220, 100:540] - bg).max(axis=2) > 60).mean() > 0.01  # 인물 대신 문장
     assert dd[100, 320, 0] > 180 and dd[100, 320, 1] < 60  # 자료 화면(빨강)이 화면을 채운다
     assert not is_bg(frame(22.0)[100, 320]) and frame(22.0)[100, 320, 0] > 150  # 자료가 짧아도 마지막 프레임 유지
+    # 카드뉴스: 표지 + B·C 장면
+    files = compose.cards(proj)
+    assert [f.name for f in files] == ["01.png", "02.png", "03.png"] and Image.open(files[1]).size == (1080, 1350)
+
+    # 검수 화면에서 장표 저장 → 장면만 다시 해석되고 미리보기·승인은 무효
+    from autoedit.review.server import build_state, save_slides
+
+    state = build_state(proj)
+    assert state["layout"] and "테스트 장표" in state["slides_md"]
+    res = save_slides(proj, {"text": "## 00:02 | 바꾼 장표\n- a\n## 모름 | x\n"})
+    assert res["ok"] and res["slides"] == 1 and len(res["warnings"]) == 1 and res["next"] == "preview"
+
+    # LLM 초안: 대본에 없는 문구를 기준으로 삼은 장면은 버린다
+    from autoedit import llm
+
+    def fake(cfg_, system, prompt, schema):
+        return schema(scenes=[
+            {"layout": "B", "quote": "전략은 방향을", "title": "전략의 **역할**", "bullets": ["방향", "속도"]},
+            {"layout": "C", "quote": "대본에 없는 말", "title": "지어낸 문장"},
+        ])
+
+    monkeypatch.setattr(llm, "ask", fake)
+    assert compose.draft_slides(proj) == '## "전략은 방향을" | 전략의 **역할**\n- 방향\n- 속도\n'
+
     thumb = compose.thumbnail(proj, "큰 **문구**")
     assert thumb.exists() and Image.open(thumb).size == (1280, 720)

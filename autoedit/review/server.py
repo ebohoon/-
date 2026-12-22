@@ -30,6 +30,9 @@ def build_state(proj: Project) -> dict:
         "metadata": proj.read("metadata.json"),
         "previews": proj.read("previews.json", []),
         "keywords": (proj.read("keywords.json") or {}).get("keywords", []),
+        "layout": proj.cfg.layout.enabled,
+        "slides_md": proj.p("slides.md").read_text(encoding="utf-8") if proj.p("slides.md").exists() else "",
+        "slide_warnings": (proj.read("scenes.json", {}) or {}).get("warnings", []),
         "captions": [
             {
                 "start": c["start"],
@@ -89,6 +92,21 @@ def save_final(proj: Project, body: dict) -> dict:
     else:
         proj.unmark("final_review")
     return {"ok": True, "next": proj.next_stage()}
+
+
+def save_slides(proj: Project, body: dict) -> dict:
+    """장표(slides.md) 저장. 장면만 다시 해석하고 미리보기는 build 가 다시 만든다."""
+    from .. import compose, ffmpeg as ff
+
+    if not proj.done("scenes") or not proj.cfg.layout.enabled:
+        return {"ok": False, "error": "레이아웃이 꺼져 있거나 아직 build 하지 않았습니다."}
+    text = str(body.get("text", ""))
+    if len(text) > 200_000:
+        return {"ok": False, "error": "내용이 너무 깁니다."}
+    ff.safe_output(proj.p("slides.md")).write_text(text, encoding="utf-8")
+    proj.unmark("scenes")
+    slides = compose.scenes(proj)  # 장면 해석까지만. 미리보기·최종 승인은 다시 필요하다
+    return {"ok": True, "slides": len(slides), "warnings": proj.read("scenes.json")["warnings"], "next": proj.next_stage()}
 
 
 def save_captions(proj: Project, body: dict) -> dict:
@@ -201,6 +219,8 @@ def make_handler(proj: Project):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if self.path == "/api/cuts":
                     return self._json(save_cuts(proj, body))
+                if self.path == "/api/slides":
+                    return self._json(save_slides(proj, body))
                 if self.path == "/api/captions":
                     return self._json(save_captions(proj, body))
                 if self.path == "/api/final":

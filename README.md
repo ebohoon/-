@@ -149,6 +149,12 @@ Windows 에서 GPU 를 쓰려면 `onnxruntime` 대신 `onnxruntime-gpu`(NVIDIA) 
 **썸네일** — `autoedit thumbnail <프로젝트> --text "지능이 무료가 되면 **무엇이** 비싸질까" --time 42`
 브랜드 배경 + 배경을 지운 인물 + 문구로 1280×720 PNG 를 만든다. `--time` 은 표정이 좋은 편집본 시각이다.
 
+**카드뉴스** — `autoedit cards <프로젝트>` 는 표지와 장표(B)·문장(C)을 1080×1350 이미지로 `output/<프로젝트>/instagram_cards/` 에 만든다.
+
+**장표 초안** — `llm.provider: anthropic` 이면 `autoedit slides <프로젝트>` 가 대본을 읽고 장표·문장 초안을 `slides.md` 끝에 붙인다. 대본에 없는 문구를 기준으로 삼은 장면은 자동으로 버린다. 초안은 반드시 읽고 고친다.
+
+장표는 최종 검수 화면의 "장표·장면"에서도 고칠 수 있다.
+
 `matte.floor` / `matte.ceil` 은 알파를 정리한다(옅게 비치는 배경 제거). 머리 바로 뒤에 물건이 있으면 어떤 모델이든 함께 남을 수 있으니, 머리 뒤는 비워 두고 찍는다.
 
 색·위치·글자 크기는 `config/styles/visual_essay.yaml` 의 `brand`, `layout` 에서 바꾼다.

@@ -85,6 +85,7 @@ class EditCfg(_Model):
 
 class AudioCfg(_Model):
     normalize: bool = True
+    denoise: Literal["off", "light", "strong"] = "off"  # 방 소음(에어컨·PC 팬) 줄이기
     target_lufs: float = -14.0
     true_peak: float = -1.5
     lra: float = 11.0

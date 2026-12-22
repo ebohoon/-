@@ -105,6 +105,11 @@ def edit(proj: Project) -> dict:
         raise ValueError("남는 구간이 없습니다. 검수 결과를 확인하세요.")
 
     agraph, alabel = _audio_graph(keeps, cfg.edit.audio_fade_ms / 1000)
+    if cfg.audio.denoise != "off":
+        # 저역 웅웅거림을 자르고, 주파수별 잡음 바닥을 추정해 낮춘다. 정규화보다 먼저 해야 잡음이 함께 커지지 않는다.
+        nr = {"light": 10, "strong": 18}[cfg.audio.denoise]
+        agraph += f";\n[{alabel}]highpass=f=70,afftdn=nr={nr}:nf=-40:tn=1[adn]"
+        alabel = "adn"
     script = ff.safe_output(proj.p("edit_filter.txt"))
     tail = "anull"
     loud = None
