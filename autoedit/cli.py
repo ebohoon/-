@@ -95,6 +95,14 @@ def cmd_watch(cfg, args):
         pass
 
 
+def cmd_thumbnail(cfg, args) -> int:
+    from . import compose
+
+    pipeline.setup(cfg)
+    print(compose.thumbnail(Project.load(cfg, args.project), args.text, args.time))
+    return 0
+
+
 def cmd_doctor(cfg, args) -> int:
     from . import doctor
 
@@ -165,6 +173,12 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_render)
 
     sub.add_parser("status", help="프로젝트별 진행 상태").set_defaults(fn=cmd_status)
+
+    p = sub.add_parser("thumbnail", help="썸네일 생성(레이아웃 사용 프로젝트)")
+    p.add_argument("project")
+    p.add_argument("--text", help="문구. **굵게** 는 강조색. 생략하면 영상 제목")
+    p.add_argument("--time", type=float, help="인물 프레임을 가져올 편집본 시각(초)")
+    p.set_defaults(fn=cmd_thumbnail)
 
     sub.add_parser("doctor", help="PC 사양 점검과 권장 설정").set_defaults(fn=cmd_doctor)
 

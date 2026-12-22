@@ -19,6 +19,7 @@ class PathsCfg(_Model):
     workspace_dir: str = "workspace"
     output_dir: str = "output"
     models_dir: str = "models"
+    assets_dir: str = "assets"  # 자료 영상·이미지(레이아웃 D)
 
 
 class IngestCfg(_Model):
@@ -152,6 +153,9 @@ class MatteCfg(_Model):
     rvm_variant: Literal["mobilenetv3", "resnet50"] = "mobilenetv3"
     device: Literal["auto", "cuda", "dml", "cpu"] = "auto"
     downsample_ratio: float = 0.0  # 0 = 해상도에 맞춰 자동
+    # 알파 정리: floor 이하는 완전 투명, ceil 이상은 완전 불투명으로 편다(배경이 옅게 비치는 것을 막는다)
+    floor: float = 0.12
+    ceil: float = 0.88
 
 
 class LayoutCfg(_Model):
@@ -223,6 +227,10 @@ class LayoutStyle(_Model):
     title_size: float = 0.062
     body_size: float = 0.036
     note_size: float = 0.022
+    statement_size: float = 0.082  # C: 풀스크린 문장
+    statement_width: float = 0.74
+    short_statement_size: float = 0.043
+    short_statement_width: float = 0.84
     # 숏폼(9:16): 장표는 위, 인물은 아래
     short_person_height: float = 0.0  # 0 = 자동
     short_person_top: float = 0.40

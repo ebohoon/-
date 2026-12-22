@@ -37,6 +37,13 @@ def test_parse_slides_times_phrases_and_limits():
     assert (slides[0]["end"], slides[1]["end"]) == (9.0, 24.0)
 
 
+def test_parse_statement_and_footage_scenes():
+    md = "## 00:05 | [C] 문장 **강조**\n> 부연\n## 00:20 | [D: city.mp4] 설명\n> 출처\n## 00:30 | [D] 파일 없음\n"
+    slides, warnings = parse_slides(md, WS, 60.0, 8.0)
+    assert [(s["layout"], s["title"], s.get("file")) for s in slides] == [("C", "문장 **강조**", None), ("D", "설명", "city.mp4")]
+    assert slides[0]["note"] == "부연" and len(warnings) == 1
+
+
 def test_ramp_is_smooth_and_bounded():
     expr = _ramp(4.0, 16.0, 0.5)
 
@@ -74,6 +81,8 @@ def test_layout_pipeline_composites_person_and_slide(cfg, monkeypatch):
         compose.font_file(cfg.style_cfg, True)
     except RuntimeError:
         pytest.skip("한글 폰트 없음")
+    from PIL import Image
+
     from tests.test_pipeline_e2e import make_project
 
     class Box:
@@ -117,3 +126,21 @@ def test_layout_pipeline_composites_person_and_slide(cfg, monkeypatch):
     assert is_bg(b[200, 320]) and not is_bg(b[200, 505])  # B: 인물이 오른쪽으로 비켰다
     assert (np.abs(b[60:160, 40:330] - bg).max(axis=2) > 60).mean() > 0.01  # 왼쪽에 장표 글자가 있다
     assert abs(ff.probe(out)["duration"] - proj.read("edl.json")["duration"]) < 0.2
+
+    # C(풀스크린 문장)와 D(자료 화면)는 인물 위를 덮는다. 없는 자료 파일은 건너뛴다.
+    import subprocess
+
+    cfg.path("assets_dir").mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x240:d=2", str(cfg.path("assets_dir") / "red.mp4")], check=True)
+    with proj.p("slides.md").open("a", encoding="utf-8") as f:
+        f.write("## 00:12 | [C] 큰 문장\n~ 00:16\n## 00:18 | [D: red.mp4] 자료\n> 출처\n~ 00:23\n## 00:25 | [D: none.mp4]\n")
+    pipeline.build(proj, "scenes")
+    assert [s["layout"] for s in proj.read("scenes.json")["slides"]] == ["B", "C", "D"]
+    pipeline.approve(proj, "final")
+    out = pipeline.final_render(proj, ["youtube"])[0]["file"]
+    c, dd = frame(14.0), frame(19.0)
+    assert is_bg(c[300, 320]) and (np.abs(c[140:220, 100:540] - bg).max(axis=2) > 60).mean() > 0.01  # 인물 대신 문장
+    assert dd[100, 320, 0] > 180 and dd[100, 320, 1] < 60  # 자료 화면(빨강)이 화면을 채운다
+    assert not is_bg(frame(22.0)[100, 320]) and frame(22.0)[100, 320, 0] > 150  # 자료가 짧아도 마지막 프레임 유지
+    thumb = compose.thumbnail(proj, "큰 **문구**")
+    assert thumb.exists() and Image.open(thumb).size == (1280, 720)

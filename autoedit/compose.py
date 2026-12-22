@@ -33,6 +33,10 @@ TEMPLATE = """<!--
 ## "과업 단위로" | 장표 제목     ← 또는 따옴표 안의 말이 나오는 순간부터
 - 항목은 3개 이하, 한 줄은 짧게
 - 숫자나 핵심 단어를 **굵게** 쓰면 강조색이 된다
+
+## 00:40 | [C] 지능이 무료가 되면 **판단**이 비싸진다     ← 풀스크린 문장(인물이 잠시 사라진다)
+## 00:52 | [D: city.mp4] 화면 설명(선택)                 ← 자료 영상·이미지. {assets} 폴더의 파일
+> 출처: Pexels / 촬영자                                  ← D 에서는 화면 왼쪽 아래에 표시된다
 > 출처: 통계청 2026            ← (선택) 하단 작은 글씨
 ~ 00:31                        ← (선택) 끝나는 시각. 없으면 {sec:.0f}초 또는 다음 장표 전까지
 
@@ -88,7 +92,17 @@ def parse_slides(text: str, words: list[dict], duration: float, default_seconds:
             if start >= duration:
                 warnings.append(f"영상 길이를 넘어 건너뜁니다: {line}")
                 continue
-            cur = {"layout": "B", "start": round(start, 3), "end": None, "title": title.strip(), "bullets": [], "note": ""}
+            title = title.strip()
+            cur = {"layout": "B", "start": round(start, 3), "end": None, "title": title, "bullets": [], "note": ""}
+            tag = re.match(r"\[\s*([CD])\s*(?::\s*([^\]]+))?\]\s*(.*)", title, flags=re.I)
+            if tag:
+                cur.update(layout=tag.group(1).upper(), title=tag.group(3).strip())
+                if cur["layout"] == "D":
+                    cur["file"] = (tag.group(2) or "").strip()
+                    if not cur["file"]:
+                        warnings.append(f"[D: 파일명] 형식이 아닙니다: {line}")
+                        cur = None
+                        continue
             slides.append(cur)
         elif cur is None:
             continue
@@ -121,8 +135,18 @@ def scenes(proj: Project) -> list[dict]:
     path = proj.p("slides.md")
     if not path.exists():
         lines = "\n".join(f"{int(s['start'] // 60):02d}:{int(s['start'] % 60):02d}  {s['text']}" for s in split_sentences(words))
-        ff.safe_output(path).write_text(TEMPLATE.format(id=proj.id, sec=proj.cfg.layout.slide_seconds, sentences=lines), encoding="utf-8")
+        ff.safe_output(path).write_text(TEMPLATE.format(id=proj.id, assets=proj.cfg.paths.assets_dir, sec=proj.cfg.layout.slide_seconds, sentences=lines), encoding="utf-8")
     slides, warnings = parse_slides(path.read_text(encoding="utf-8"), words, duration, proj.cfg.layout.slide_seconds)
+    assets = proj.cfg.path("assets_dir")
+    for s in list(slides):
+        if s["layout"] != "D":
+            continue
+        f = Path(s["file"]) if Path(s["file"]).is_absolute() else assets / s["file"]
+        if not f.exists():
+            warnings.append(f"자료 파일이 없어 건너뜁니다: {f}")
+            slides.remove(s)
+        else:
+            s["file"] = str(f)
     for w in warnings:
         log.warning("[%s] slides.md: %s", proj.id, w)
     proj.write("scenes.json", {"slides": slides, "warnings": warnings})
@@ -265,6 +289,58 @@ def draw_slide(style: StyleCfg, slide: dict, w: int, h: int, kind: str, out: Pat
     return out
 
 
+def draw_statement(style: StyleCfg, slide: dict, w: int, h: int, kind: str, bg: Path, out: Path) -> Path:
+    """C: 화면 가운데 큰 문장 하나(불투명 배경)."""
+    from PIL import Image, ImageDraw
+
+    L, B = style.layout, style.brand
+    short = kind == "short"
+    px = (L.short_statement_size if short else L.statement_size) * h
+    width = (L.short_statement_width if short else L.statement_width) * w
+    img = Image.open(bg).convert("RGBA")
+    d = ImageDraw.Draw(img)
+    font = _font(style, px, True)
+    lines = _wrap(d, slide["title"], font, font, width)
+    note = _font(style, px * 0.36, False)
+    space = d.textlength(" ", font=font)
+    total = len(lines) * px * 1.32 + (px * 1.1 if slide.get("note") else 0)
+    y = (h - total) / 2 - px * 0.35
+    rule = max(2, round(h * 0.004))
+    d.rectangle([w / 2 - px * 0.5, y - px * 0.55, w / 2 + px * 0.5, y - px * 0.55 + rule], fill=_rgb(B.accent))
+    for line in lines:
+        lw = sum(d.textlength(t, font=font) for t, _ in line) + space * (len(line) - 1)
+        x = (w - lw) / 2
+        for tok, hl in line:
+            d.text((x, y), tok, font=font, fill=_rgb(B.accent if hl else B.text))
+            x += d.textlength(tok, font=font) + space
+        y += px * 1.32
+    if slide.get("note"):
+        y += px * 0.3
+        d.text(((w - d.textlength(slide["note"], font=note)) / 2, y), slide["note"], font=note, fill=_rgb(B.muted))
+    img.save(ff.safe_output(out))
+    return out
+
+
+def draw_credit(style: StyleCfg, slide: dict, w: int, h: int, kind: str, out: Path) -> Path:
+    """D: 자료 화면 왼쪽 아래의 설명·출처(투명 배경, 아래쪽만 살짝 어둡게)."""
+    from PIL import Image, ImageDraw
+
+    short = kind == "short"
+    px = (style.layout.short_note_size if short else style.layout.note_size) * h * 1.25
+    img = np.zeros((h, w, 4), np.uint8)
+    band = int(h * 0.30)
+    img[h - band :, :, 3] = (np.linspace(0, 1, band) ** 1.6 * 150).astype(np.uint8)[:, None]
+    img = Image.fromarray(img, "RGBA")
+    d = ImageDraw.Draw(img)
+    x, y = w * 0.05, h * (0.80 if short else 0.90)
+    if slide.get("title"):
+        d.text((x, y - px * 1.6), slide["title"], font=_font(style, px * 1.15, True), fill=_rgb(style.brand.text))
+    if slide.get("note"):
+        d.text((x, y), slide["note"], font=_font(style, px * 0.85, False), fill=_rgb(style.brand.muted))
+    img.save(ff.safe_output(out))
+    return out
+
+
 # ---------------------------------------------------------------- FFmpeg 필터
 
 
@@ -304,24 +380,133 @@ def stage(proj: Project, kind: str, w: int, h: int, fps: float, start: float, en
     graph = [
         f"[0:v]fps={fps},setpts=PTS-STARTPTS,scale={pw}:{ph}:flags=lanczos,format=yuv420p[pv]",
         f"[1:v]fps={fps},setpts=PTS-STARTPTS,scale={pw}:{ph}:flags=bilinear,format=gray[pa]",
-        "[pv][pa]alphamerge[person]",
+        "[pv][pam]alphamerge[person]",
         "[2:v]format=yuv420p,setsar=1[bg0]",
     ]
-    last, spans = "bg0", []
+    # 인물이 원본 프레임 옆면에 닿아 있으면(어깨가 잘린 구도) 잘린 면이 직선으로 보인다. 그쪽만 흐리게 지운다.
+    feather = [side for side, hit in (("left", person.get("left", 0.5) < 0.03), ("right", person.get("right", 0.5) > 0.97)) if hit]
+    n_in = 3
+    if feather:
+        from PIL import Image
+
+        ramp = np.ones(pw, np.float32)
+        k = max(2, int(pw * 0.09))
+        if "left" in feather:
+            ramp[:k] = np.linspace(0, 1, k) ** 1.5
+        if "right" in feather:
+            ramp[-k:] = np.linspace(1, 0, k) ** 1.5
+        Image.fromarray(np.tile((ramp * 255).astype(np.uint8), (ph, 1)), "L").save(ff.safe_output(work / "feather.png"))
+        inputs += ["-loop", "1", "-framerate", f"{fps:.6f}", "-i", str(work / "feather.png")]
+        graph.append(f"[{n_in}:v]format=gray[fe];[pa][fe]blend=all_mode=multiply:shortest=1[pam]")
+        n_in += 1
+    else:
+        graph.append("[pa]null[pam]")
+    last, spans, top = "bg0", [], []
+    half = d * 0.5
+
+    def fades(a: float, b: float) -> str:
+        return f"fade=t=in:st={a:.3f}:d={half:.3f}:alpha=1,fade=t=out:st={b - half:.3f}:d={half:.3f}:alpha=1"
+
     for n, s in enumerate(slides):
         a, b = max(0.0, s["start"] - start), min(dur, s["end"] - start)
-        png = draw_slide(style, s, w, h, kind, work / f"{s['id']}.png")
-        inputs += ["-loop", "1", "-framerate", f"{fps:.6f}", "-i", str(png)]
-        # 인물이 자리를 비운 뒤 장표가 나타나고, 장표가 사라진 뒤 인물이 돌아온다.
-        fi, fo = a + d * 0.5, b - d * 0.5
-        graph.append(f"[{3 + n}:v]format=rgba,fade=t=in:st={fi:.3f}:d={d * 0.5:.3f}:alpha=1,fade=t=out:st={fo - d * 0.5:.3f}:d={d * 0.5:.3f}:alpha=1[sl{n}]")
-        graph.append(f"[{last}][sl{n}]overlay=0:0:enable='between(t,{fi:.3f},{fo:.3f})'[bg{n + 1}]")
-        last = f"bg{n + 1}"
-        if spans and a - spans[-1][1] < d * 2:  # 장표가 바로 이어지면 인물은 제자리에 둔다
-            spans[-1][1] = b
-        else:
-            spans.append([a, b])
+        still = ["-loop", "1", "-framerate", f"{fps:.6f}", "-i"]
+        if s["layout"] == "B":
+            inputs += [*still, str(draw_slide(style, s, w, h, kind, work / f"{s['id']}.png"))]
+            # 인물이 자리를 비운 뒤 장표가 나타나고, 장표가 사라진 뒤 인물이 돌아온다.
+            fi, fo = a + half, b - half
+            graph.append(f"[{n_in}:v]format=rgba,{fades(fi, fo)}[sl{n}]")
+            graph.append(f"[{last}][sl{n}]overlay=0:0:enable='between(t,{fi:.3f},{fo:.3f})'[bg{n + 1}]")
+            last = f"bg{n + 1}"
+            n_in += 1
+            if spans and a - spans[-1][1] < d * 2:  # 장표가 바로 이어지면 인물은 제자리에 둔다
+                spans[-1][1] = b
+            else:
+                spans.append([a, b])
+        elif s["layout"] == "C":
+            inputs += [*still, str(draw_statement(style, s, w, h, kind, bg, work / f"{s['id']}.png"))]
+            graph.append(f"[{n_in}:v]format=rgba,{fades(a, b)}[top{n}]")
+            top.append((f"top{n}", a, b))
+            n_in += 1
+        else:  # D: 자료 영상·이미지가 화면을 채운다. 소리는 내레이션만 쓴다.
+            cover = f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1"
+            src = Path(s["file"])
+            if src.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                inputs += [*still, str(src)]
+                graph.append(f"[{n_in}:v]{cover},format=rgba,{fades(a, b)}[top{n}]")
+            else:
+                inputs += ["-t", f"{b - a:.3f}", "-i", str(src)]
+                # 자료가 장면보다 짧으면 마지막 프레임에서 멈춘다.
+                graph.append(
+                    f"[{n_in}:v]fps={fps},{cover},tpad=stop_mode=clone:stop_duration={b - a:.3f},"
+                    f"setpts=PTS-STARTPTS+{a:.3f}/TB,format=rgba,{fades(a, b)}[top{n}]"
+                )
+            top.append((f"top{n}", a, b))
+            n_in += 1
+            if s.get("title") or s.get("note"):
+                inputs += [*still, str(draw_credit(style, s, w, h, kind, work / f"{s['id']}.png"))]
+                graph.append(f"[{n_in}:v]format=rgba,{fades(a, b)}[cr{n}]")
+                top.append((f"cr{n}", a, b))
+                n_in += 1
     move = "+".join(_ramp(a, b, d) for a, b in spans) or "0"
     x = f"{xa:.1f}+({xb - xa:.1f})*({move})" if abs(xb - xa) > 1 else f"{xa:.1f}"
-    graph.append(f"[{last}][person]overlay=x='{x}':y={y}:eval=frame:shortest=1,setsar=1[stage]")
-    return inputs, ";".join(graph), {"mode": "layout", "slides": len(slides), "person_cx": person["cx"]}
+    graph.append(f"[{last}][person]overlay=x='{x}':y={y}:eval=frame:shortest=1[st0]")
+    for k, (label, a, b) in enumerate(top):
+        graph.append(f"[st{k}][{label}]overlay=0:0:eof_action=pass:enable='between(t,{a:.3f},{b:.3f})'[st{k + 1}]")
+    graph.append(f"[st{len(top)}]setsar=1[stage]")
+    return inputs, ";".join(graph), {"mode": "layout", "slides": len(slides), "layouts": sorted({"A", *(s["layout"] for s in slides)}), "person_cx": person["cx"]}
+
+
+# ---------------------------------------------------------------- 썸네일
+
+
+def thumbnail(proj: Project, text: str | None = None, at: float | None = None, out: Path | None = None) -> Path:
+    """브랜드 배경 + 배경을 지운 인물 + 큰 문구. 레이아웃이 켜진 프로젝트에서만 쓸 수 있다."""
+    from PIL import Image, ImageDraw
+
+    if not proj.p("alpha.mp4").exists():
+        raise RuntimeError("배경 제거 결과가 없습니다. layout.enabled: true 로 build 한 뒤 실행하세요.")
+    style = proj.cfg.style_cfg
+    W, H = 1280, 720
+    meta = proj.read("metadata.json", {}) or {}
+    text = text or meta.get("thumbnail_text") or meta.get("title") or proj.id
+    edl = proj.read("edl.json")
+    at = min(at if at is not None else edl["duration"] * 0.3, edl["duration"] - 0.2)
+    work = proj.p("render") / "thumbnail"
+    work.mkdir(parents=True, exist_ok=True)
+
+    def grab(src: str, name: str, fmt: str) -> Image.Image:
+        ff.ffmpeg(["-ss", f"{at:.3f}", "-i", str(proj.p(src)), "-frames:v", "1", "-vf", f"format={fmt}"], work / name)
+        return Image.open(work / name)
+
+    person = grab("edited.mp4", "frame.png", "rgb24").convert("RGBA")
+    person.putalpha(grab("alpha.mp4", "alpha.png", "gray").convert("L"))
+    st = (proj.read("matte.json", {}) or {}).get("person", {})
+    # 머리 꼭대기가 위에서 8% 에 오도록 키우고, 인물 중심을 화면 오른쪽 72% 지점에 둔다.
+    scale = (0.92 * H) / (person.height * max(0.2, 1 - st.get("top", 0.0)))
+    person = person.resize((round(person.width * scale), round(person.height * scale)), Image.LANCZOS)
+    img = Image.open(draw_background(style, W, H, work / "background.png")).convert("RGBA")
+    img.alpha_composite(person, (round(0.72 * W - st.get("cx", 0.5) * person.width), H - person.height)) if person.height <= H else img.alpha_composite(
+        person.crop((0, 0, person.width, H)), (round(0.72 * W - st.get("cx", 0.5) * person.width), 0)
+    )
+    d = ImageDraw.Draw(img)
+    x0, width = 0.06 * W, 0.50 * W
+    size = 0.135 * H
+    while True:  # 세 줄 안에 들어올 때까지 글자를 줄인다
+        font = _font(style, size, True)
+        lines = _wrap(d, text, font, font, width)
+        if len(lines) <= 3 or size < 0.07 * H:
+            break
+        size *= 0.92
+    y = (H - len(lines) * size * 1.22) / 2
+    d.rectangle([x0, y - size * 0.35, x0 + size * 0.9, y - size * 0.35 + 6], fill=_rgb(style.brand.accent))
+    space = d.textlength(" ", font=font)
+    for line in lines:
+        x = x0
+        for tok, hl in line:
+            d.text((x, y), tok, font=font, fill=_rgb(style.brand.accent if hl else style.brand.text), stroke_width=3, stroke_fill=_rgb(style.brand.background_edge))
+            x += d.textlength(tok, font=font) + space
+        y += size * 1.22
+    out = ff.safe_output(out or proj.output_dir / "youtube" / f"{proj.id}_thumbnail.png")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.convert("RGB").save(out)
+    return out

@@ -165,6 +165,8 @@ def matte_video(src: Path, out: Path, cfg, models_dir: Path, start: float = 0.0,
     frames, info = read_frames(src, start, duration)
     w, h = info["width"], info["height"]
     backend = BACKENDS[cfg.model](cfg, models_dir, h)
+    span = max(0.05, cfg.ceil - cfg.floor)
+    lut = (np.clip((np.arange(256) / 255.0 - cfg.floor) / span, 0, 1) * 255 + 0.5).astype(np.uint8)
     out = ff.safe_output(out)
     tmp = out.with_name(f".{out.stem}.part{out.suffix}")
     enc = subprocess.Popen(
@@ -181,7 +183,7 @@ def matte_video(src: Path, out: Path, cfg, models_dir: Path, start: float = 0.0,
     cx, top, left, right = [], [], [], []
     try:
         for frame in frames:
-            a = backend(frame)
+            a = lut[backend(frame)]
             enc.stdin.write(a.tobytes())
             small = a[::4, ::4].astype(np.int16)
             if prev is not None:
