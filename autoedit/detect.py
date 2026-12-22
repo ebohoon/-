@@ -52,7 +52,8 @@ def raw_silences(proj: Project) -> list[tuple[float, float]]:
     if cfg.adaptive:
         level = speech_level(proj.p("audio.wav"))
         if level is not None:
-            noise_db = min(noise_db, level - 20)
+            # 기준 음량(-23 LUFS)보다 작게 녹음된 만큼만 임계값을 내린다.
+            noise_db += min(0.0, level + 23.0)
     return measure_silences(proj.p("audio.wav"), noise_db, cfg.min_silence)
 
 

@@ -46,7 +46,7 @@ class TranscribeCfg(_Model):
 class SilenceCfg(_Model):
     enabled: bool = True
     noise_db: float = -35.0  # 무음 판정 상한
-    adaptive: bool = True  # 녹음이 작으면 임계값을 음량에 맞춰 더 낮춘다(말소리 대비 -20dB)
+    adaptive: bool = True  # 말소리가 -23 LUFS 보다 작게 녹음됐으면 그만큼 임계값을 낮춘다
     protect_words: bool = True  # 음성 인식된 단어와 겹치는 구간은 무음으로 보지 않는다
     min_silence: float = 0.7  # 이보다 긴 무음만 후보로 올린다
     keep_padding: float = 0.18  # 무음 양끝에 남기는 호흡
