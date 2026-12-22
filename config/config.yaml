@@ -17,7 +17,9 @@ transcribe:
 
 detect:
   silence:
-    noise_db: -35            # 조용한 환경이면 -40, 소음이 있으면 -30
+    noise_db: -35            # 무음 판정 상한. 소음이 있으면 -30
+    adaptive: true           # 작게 녹음된 영상은 음량에 맞춰 기준을 자동으로 낮춘다
+    protect_words: true      # 음성 인식된 단어와 겹치면 무음으로 보지 않는다
     min_silence: 0.7         # 이보다 긴 무음만 삭제 후보
     keep_padding: 0.18       # 컷 앞뒤로 남기는 호흡 (클수록 여유 있는 호흡)
   filler:
@@ -25,6 +27,7 @@ detect:
     soft: ["그", "뭐", "이제", "약간", "막", "그니까", "뭐랄까"]        # 후보만 제시
   repeat:
     similarity: 0.8          # 문장 재시작 판정 (높을수록 보수적)
+    emphasis: ["정말", "진짜", "너무", "아주", "매우", "많이", "훨씬", "계속", "꼭", "절대"]   # 반복돼도 기본 유지할 강조어
 
 audio:
   target_lufs: -14           # 유튜브·인스타그램 권장 음량

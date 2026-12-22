@@ -53,9 +53,9 @@ def project(cfg):
         "복습 주기도 데이터로 정할 수 있습니다.", "결국 방향이 속도를 이깁니다.",
     ]
     for s in sentences:
-        if 9.5 < t < 13:
-            t = 13.0
         for tok in s.split():
+            if 9.4 < t < 13:  # 10~13초는 실제로 무음이므로 단어를 두지 않는다
+                t = 13.0
             words.append({"i": len(words), "text": tok, "start": round(t, 2), "end": round(t + 0.5, 2), "prob": 0.9})
             t += 0.6
         t += 0.3

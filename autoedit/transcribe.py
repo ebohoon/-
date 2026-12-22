@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import wave
 from pathlib import Path
+
+import numpy as np
 
 from . import ffmpeg as ff
 from .project import Project
@@ -12,6 +15,15 @@ def extract_audio(proj: Project) -> Path:
     out = proj.p("audio.wav")
     ff.ffmpeg(["-i", str(proj.source), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"], out)
     return out
+
+
+def load_audio(path: Path) -> np.ndarray:
+    """16kHz mono WAV → float32. faster-whisper 의 PyAV 디코더를 거치지 않아 버전 충돌이 없다."""
+    with wave.open(str(path), "rb") as w:
+        if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (16000, 1, 2):
+            raise ValueError(f"16kHz mono 16bit WAV 가 아닙니다: {path}")
+        pcm = w.readframes(w.getnframes())
+    return np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
 
 
 def transcribe(proj: Project) -> dict:
@@ -30,7 +42,7 @@ def transcribe(proj: Project) -> dict:
         download_root=str(proj.cfg.path("models_dir")),
     )
     segments, info = model.transcribe(
-        str(audio),
+        load_audio(audio),
         language=c.language,
         beam_size=c.beam_size,
         word_timestamps=True,

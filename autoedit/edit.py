@@ -14,13 +14,16 @@ from .timeline import TimeMap, keeps_from_cuts, remap_words
 log = logging.getLogger("autoedit.edit")
 
 
-def approved_cuts(candidates: list[dict], review: dict) -> list[tuple[float, float]]:
-    """검수 결과를 컷 목록으로. 결정이 없는 후보는 default 를 따른다."""
+def approved_cuts(candidates: list[dict], review: dict, spoken_only: bool = False) -> list[tuple[float, float]]:
+    """검수 결과를 컷 목록으로. 결정이 없는 후보는 default 를 따른다.
+
+    spoken_only 면 무음 컷을 뺀, '말'을 지우는 컷만 돌려준다.
+    """
     decisions = review.get("decisions", {})
     adjust = review.get("adjust", {})
     cuts = []
     for c in candidates:
-        if decisions.get(c["id"], c["default"]) != "cut":
+        if decisions.get(c["id"], c["default"]) != "cut" or (spoken_only and c["type"] == "silence"):
             continue
         s, e = adjust.get(c["id"], (c["start"], c["end"]))
         cuts.append((float(s), float(e)))
@@ -134,6 +137,6 @@ def edit(proj: Project) -> dict:
     proj.write("edl.json", edl)
     # 편집본이 바뀌면 이전 얼굴 추적 결과는 쓸 수 없다.
     shutil.rmtree(proj.p("render"), ignore_errors=True)
-    proj.write("transcript_edited.json", {"words": remap_words(transcript["words"], tm)})
+    proj.write("transcript_edited.json", {"words": remap_words(transcript["words"], tm, approved_cuts(candidates, review, spoken_only=True))})
     proj.mark("edit")
     return edl

@@ -47,6 +47,7 @@ autoedit render <프로젝트>          # output/<프로젝트>/youtube|youtube_
 |---|---|
 | `autoedit status` | 프로젝트별 현재 단계와 다음에 실행할 명령 |
 | `autoedit watch` | 입력 폴더를 감시하며 새 영상을 자동 분석(검수 대기 상태까지) |
+| `autoedit analyze <p> --redetect` | 음성 인식은 그대로 두고 삭제 후보만 다시 탐지 (탐지 설정을 바꿨을 때) |
 | `autoedit build <p> --from captions` | 특정 단계부터 다시 (`edit` `captions` `shorts` `metadata` `preview`) |
 | `autoedit render <p> --platform youtube` | 특정 플랫폼만 렌더링 |
 | `autoedit approve <p> cuts\|final` | 화면 없이 승인 (자동화용) |
@@ -119,6 +120,10 @@ pip install -e ".[dev]" && pytest
 
 ## 알아둘 점
 
+- Whisper 는 말하다 멈춘 문장(재촬영 앞부분)을 뒤 문장과 합쳐 깔끔하게 받아쓰는 경우가 있다. 이때는 '문장 재시작' 후보로 잡히지 않으므로 **수동 컷**으로 지운다.
+- 무음 기준은 녹음 음량에 맞춰 자동으로 낮아지고(`detect.silence.adaptive`), 음성 인식된 단어와 겹치는 구간은 무음으로 보지 않는다(`protect_words`).
+- 얼굴 추적은 한 컷으로 찍은 토킹헤드를 전제로 한다. 자료 화면이 섞인 영상에서는 장면 전환을 인식하지 못해 크롭 위치가 천천히 따라간다.
+- 키워드·추임새·숏폼 점수 규칙은 한국어 기준이다. 다른 언어는 `transcribe.language` 와 `detect.filler` 를 바꿔 컷·자막까지는 쓸 수 있지만 키워드 강조 품질은 떨어진다.
 - Whisper 는 추임새를 받아쓰지 않는 경우가 있다. 그런 구간은 무음이 아니어서 후보에 안 잡히므로 검수 화면의 **수동 컷**으로 지정한다.
 - 문장 재시작 탐지는 유사한 문장이 연달아 나오는 대본(나열식 설명)에서 오탐할 수 있다. 검수 화면에서 유지로 바꾸면 된다.
 - 피크가 큰 음성은 True Peak 한도 때문에 목표 음량에 못 미칠 수 있다. 실제 측정값은 최종 검수 화면에 표시된다.

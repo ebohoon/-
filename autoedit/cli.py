@@ -39,7 +39,7 @@ def cmd_analyze(cfg, args):
     if not sources:
         print("분석할 새 영상이 없습니다.")
     for src in sources:
-        proj = pipeline.analyze(cfg, src, force=args.force)
+        proj = pipeline.analyze(cfg, src, force=args.force, redetect=args.redetect)
         cands = proj.read("candidates.json", [])
         cut = sum(c["end"] - c["start"] for c in cands if c["default"] == "cut")
         print(f"[{proj.id}] 삭제 후보 {len(cands)}건 (기본 삭제 {cut:.1f}초) → autoedit review {proj.id}")
@@ -108,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("target", nargs="?", help="영상 파일/프로젝트 (생략 시 신규 전체)")
     p.add_argument("--all", action="store_true")
     p.add_argument("--force", action="store_true", help="음성 인식부터 다시")
+    p.add_argument("--redetect", action="store_true", help="음성 인식은 그대로 두고 후보 탐지만 다시 (탐지 설정을 바꿨을 때)")
     p.set_defaults(fn=cmd_analyze)
 
     p = sub.add_parser("review", help="검수 화면 열기 (컷 검수 / 최종 검수)")

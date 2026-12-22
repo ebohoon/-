@@ -36,11 +36,13 @@ def setup(cfg: Config) -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
-def analyze(cfg: Config, source: Path, force: bool = False) -> Project:
+def analyze(cfg: Config, source: Path, force: bool = False, redetect: bool = False) -> Project:
     setup(cfg)
     proj = ingest.ingest(cfg, source)
     if force:
         proj.unmark("transcribe")
+    elif redetect:
+        proj.unmark("detect")
     if not proj.done("transcribe"):
         log.info("[%s] 음성 인식 중 (%s)…", proj.id, cfg.transcribe.model)
         transcribe.transcribe(proj)

@@ -70,16 +70,34 @@ class TimeMap:
         return self.keeps[i][0] + (t - self.offsets[i])
 
 
-def remap_words(words: list[dict], tm: TimeMap) -> list[dict]:
-    """편집본 기준 단어 목록. 중심이 잘린 구간에 있는 단어는 사라진 것으로 본다."""
+def remap_words(words: list[dict], tm: TimeMap, spoken_cuts: list[tuple[float, float]] = ()) -> list[dict]:
+    """편집본 기준 단어 목록.
+
+    spoken_cuts(추임새·반복·수동 컷처럼 '말'을 지운 구간)에 중심이 있는 단어만 사라진다.
+    무음 컷에 걸린 단어는 지우지 않는다. 무음은 실측이고 Whisper 의 단어 시각은 수백 ms
+    어긋날 수 있으므로, 그 단어는 실제로는 바로 옆 남은 구간에서 발화된 것이다.
+    """
     out = []
     for w in words:
         mid = (w["start"] + w["end"]) / 2
+        if any(s <= mid < e for s, e in spoken_cuts):
+            continue
         i = tm.locate(mid)
         if i is None:
-            continue
+            # 가장 가까운 남은 구간 경계로 붙인다.
+            nxt = bisect_right(tm.starts, mid)
+            prev = nxt - 1
+            d_next = tm.keeps[nxt][0] - mid if nxt < len(tm.keeps) else float("inf")
+            d_prev = mid - tm.keeps[prev][1] if prev >= 0 else float("inf")
+            if min(d_next, d_prev) > 1.0:
+                continue  # 남은 구간과 너무 멀면 실제로 잘린 말이다
+            i = nxt if d_next <= d_prev else prev
         ks, ke = tm.keeps[i]
-        s = tm.offsets[i] + (max(w["start"], ks) - ks)
-        e = tm.offsets[i] + (min(w["end"], ke) - ks)
-        out.append({**w, "i": len(out), "src_i": w["i"], "start": round(s, 3), "end": round(max(e, s + 0.02), 3)})
+        dur = max(0.15, min(w["end"], ke) - max(w["start"], ks))
+        s = min(max(w["start"], ks), ke - 0.05)
+        s_out = tm.offsets[i] + (s - ks)
+        e_out = min(s_out + dur, tm.offsets[i] + (ke - ks))
+        if out and s_out < out[-1]["start"]:
+            s_out = out[-1]["start"]
+        out.append({**w, "i": len(out), "src_i": w["i"], "start": round(s_out, 3), "end": round(max(e_out, s_out + 0.02), 3)})
     return out

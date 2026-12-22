@@ -35,6 +35,7 @@ def test_arguments_match_installed_faster_whisper(monkeypatch, cfg):
         def transcribe(self, audio, **kw):
             inspect.signature(fw.WhisperModel.transcribe).bind(None, audio, **kw)
             seen["call"] = kw
+            seen["audio"] = audio
             word = lambda w, s, e: types.SimpleNamespace(word=w, start=s, end=e, probability=0.87654)
             seg = types.SimpleNamespace(start=0.0, end=1.5, text=" 안녕하세요 여러분.", words=[word(" 안녕하세요", 0.1, 0.7), word(" ", 0.7, 0.7), word(" 여러분.", 0.8, 1.4)])
             return iter([seg]), types.SimpleNamespace(language="ko", duration=2.0)
@@ -43,6 +44,7 @@ def test_arguments_match_installed_faster_whisper(monkeypatch, cfg):
     result = transcribe.transcribe(proj)
 
     assert seen["init"][0] == "large-v3" and seen["call"]["language"] == "ko" and seen["call"]["word_timestamps"] is True
+    assert seen["audio"].dtype == "float32" and 31000 < len(seen["audio"]) < 33000 and abs(seen["audio"]).max() <= 1
     assert [w["text"] for w in result["words"]] == ["안녕하세요", "여러분."]  # 빈 토큰 제거, 공백 정리
     assert result["words"][1] == {"i": 1, "text": "여러분.", "start": 0.8, "end": 1.4, "prob": 0.877}
     assert result["segments"][0]["words"] == [0, 1]

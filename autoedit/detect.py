@@ -38,6 +38,34 @@ def measure_silences(path: str, noise_db: float, min_silence: float) -> list[tup
     return list(zip(starts, ends))
 
 
+def speech_level(path: str) -> float | None:
+    """말소리 구간의 평균 음량(LUFS). 게이팅이 들어가 무음 길이에 영향받지 않는다."""
+    proc = ff.ffmpeg(["-i", str(path), "-vn", "-af", "ebur128", "-f", "null", "-"])
+    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", proc.stderr)
+    return float(m[-1]) if m else None
+
+
+def protect_words(silences: list[tuple[float, float]], words: list[dict], min_silence: float) -> list[tuple[float, float]]:
+    """무음 구간에서 인식된 단어가 있는 부분을 뺀다.
+
+    작게 말한 구간이 음량 기준으로는 무음으로 잡힐 수 있다. 말이 인식됐다면 무음이 아니다.
+    Whisper 가 단어 끝을 쉼까지 늘려 잡는 경우가 있어 단어당 보호 길이는 1초로 제한한다.
+    """
+    spans = [(w["start"], min(w["end"], w["start"] + 1.0)) for w in words if w.get("prob", 1.0) >= 0.3]
+    out = []
+    for s, e in silences:
+        pos = s
+        for ws, we in spans:
+            if we <= pos or ws >= e:
+                continue
+            if ws - pos >= min_silence:
+                out.append((pos, ws))
+            pos = max(pos, we)
+        if e - pos >= min_silence:
+            out.append((pos, e))
+    return out
+
+
 def detect_silence(silences: list[tuple[float, float]], duration: float, cfg) -> list[dict]:
     out = []
     for s, e in silences:
@@ -82,6 +110,7 @@ def detect_fillers(words: list[dict], cfg) -> list[dict]:
 def detect_repeats(words: list[dict], cfg) -> list[dict]:
     """'그래서 그래서', '우리가 이걸 우리가 이걸' 처럼 바로 이어지는 반복. 앞쪽을 지운다."""
     toks = [norm(w["text"]) for w in words]
+    emphasis = {norm(x) for x in cfg.emphasis}
     out, i, n = [], 0, len(words)
     while i < n:
         hit = False
@@ -96,8 +125,13 @@ def detect_repeats(words: list[dict], cfg) -> list[dict]:
                 s, _ = _word_span(words, i, last)
                 e = words[last + 1]["start"]
                 text = " ".join(w["text"] for w in words[i : last + 1])
-                out.append(_cand("repeat", s, e, f"반복 발화 ×{reps + 1}", text, "cut", 0.9))
-                i = last + 1
+                # '정말 정말', 'very, very' 같은 강조 반복은 말실수가 아니므로 기본 유지로 둔다.
+                emphatic = all(t in emphasis for t in a)
+                out.append(
+                    _cand("repeat", s, e, f"강조 반복 ×{reps + 1} (문맥 확인)" if emphatic else f"반복 발화 ×{reps + 1}",
+                          text, "keep" if emphatic else "cut", 0.5 if emphatic else 0.9)
+                )
+                i = last + 1 + size  # 남기는 마지막 발화는 다시 검사하지 않는다
                 hit = True
                 break
         if not hit:
@@ -138,11 +172,14 @@ def build_candidates(words: list[dict], silences: list[tuple[float, float]], dur
     if cfg.filler.enabled:
         cands += detect_fillers(words, cfg.filler)
     if cfg.repeat.enabled:
-        restarts = detect_restarts(words, cfg.repeat)
-        repeats = detect_repeats(words, cfg.repeat)
-        # 문장 재시작이 이미 덮는 구간의 단어 반복은 중복이므로 뺀다.
-        repeats = [r for r in repeats if not any(x["start"] <= r["start"] and r["end"] <= x["end"] for x in restarts)]
-        cands += restarts + repeats
+        found = detect_restarts(words, cfg.repeat) + detect_repeats(words, cfg.repeat)
+        # 같은 구간을 두 탐지기가 함께 잡으면 더 넓은 쪽 하나만 남긴다.
+        found.sort(key=lambda c: (c["start"], -(c["end"] - c["start"])))
+        kept: list[dict] = []
+        for c in found:
+            if not any(k["start"] <= c["start"] + 0.05 and c["end"] <= k["end"] + 0.05 for k in kept):
+                kept.append(c)
+        cands += kept
     cands.sort(key=lambda c: (c["start"], c["end"]))
     for n, c in enumerate(cands):
         c["id"] = f"c{n:04d}"
@@ -152,11 +189,16 @@ def build_candidates(words: list[dict], silences: list[tuple[float, float]], dur
 def detect(proj: Project) -> list[dict]:
     cfg = proj.cfg.detect
     transcript = proj.read("transcript.json")
-    silences = (
-        measure_silences(proj.p("audio.wav"), cfg.silence.noise_db, cfg.silence.min_silence)
-        if cfg.silence.enabled
-        else []
-    )
+    silences: list[tuple[float, float]] = []
+    if cfg.silence.enabled:
+        noise_db = cfg.silence.noise_db
+        if cfg.silence.adaptive:
+            level = speech_level(proj.p("audio.wav"))
+            if level is not None:
+                noise_db = min(noise_db, level - 20)
+        silences = measure_silences(proj.p("audio.wav"), noise_db, cfg.silence.min_silence)
+        if cfg.silence.protect_words:
+            silences = protect_words(silences, transcript["words"], cfg.silence.min_silence)
     cands = build_candidates(transcript["words"], silences, proj.info["duration"], cfg)
     proj.write("candidates.json", cands)
     proj.mark("detect")

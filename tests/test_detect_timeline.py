@@ -1,5 +1,5 @@
 from autoedit.config import DetectCfg
-from autoedit.detect import build_candidates, detect_fillers, detect_repeats, detect_restarts, detect_silence
+from autoedit.detect import protect_words, build_candidates, detect_fillers, detect_repeats, detect_restarts, detect_silence
 from autoedit.edit import approved_cuts
 from autoedit.timeline import TimeMap, keeps_from_cuts, merge_cuts, remap_words
 
@@ -80,5 +80,45 @@ def test_timemap_roundtrip_and_remap():
     assert tm.map_clamped(3.0) == 1.0
     assert tm.to_source(2.0) == 6.0
     ws = words(("가", 0.2, 0.6), ("나", 2.0, 2.5), ("다", 5.5, 6.0))
-    out = remap_words(ws, tm)
+    out = remap_words(ws, tm, spoken_cuts=[(1.0, 5.0)])
     assert [(w["text"], w["start"], w["end"], w["src_i"]) for w in out] == [("가", 0.2, 0.6, 0), ("다", 1.5, 2.0, 2)]
+
+
+def test_word_on_silence_cut_edge_is_kept_not_dropped():
+    # Whisper 가 단어 시작을 0.3초 이르게 잡아 무음 컷(0~2.77)에 걸린 경우
+    tm = TimeMap([(2.76, 10.0)])
+    ws = words(("As", 2.5, 2.7), ("a", 2.8, 2.9), ("kid,", 2.9, 3.3), ("먼말", 20.0, 20.5))
+    out = remap_words(ws, tm)
+    assert [w["text"] for w in out] == ["As", "a", "kid,"]  # 멀리 떨어진 단어만 사라진다
+    assert out[0]["start"] == 0.0 and out[0]["start"] <= out[1]["start"]
+    # 같은 위치라도 말을 지운 컷이면 사라진다
+    assert [w["text"] for w in remap_words(ws, tm, spoken_cuts=[(2.4, 2.75)])] == ["a", "kid,"]
+
+
+def test_repeat_inside_repeated_phrase_is_reported_once():
+    ws = words(*[("blah,", i * 0.3, i * 0.3 + 0.25) for i in range(6)], ("끝.", 2.0, 2.3))
+    c = detect_repeats(ws, D.repeat)
+    assert len(c) == 1 and c[0]["default"] == "keep"  # 강조 반복은 기본 유지
+
+
+def test_emphasis_repeat_defaults_to_keep_but_stutter_cuts():
+    ws = words(("정말", 0, 0.3), ("정말", 0.4, 0.7), ("중요합니다.", 0.8, 1.4), ("그래서", 2, 2.3), ("그래서", 2.4, 2.7), ("끝.", 2.8, 3.0))
+    assert [x["default"] for x in detect_repeats(ws, D.repeat)] == ["keep", "cut"]
+
+
+def test_overlapping_restart_and_repeat_are_merged():
+    ws = words(("추운가요?", 0, 0.5), ("밖이", 1.0, 1.3), ("추운가요?", 1.4, 1.9), ("밖이", 2.5, 2.8), ("추운가요?", 2.9, 3.4), ("네.", 4, 4.2))
+    c = build_candidates(ws, [], 5.0, D)
+    spans = [(x["start"], x["end"]) for x in c if x["type"] in ("repeat", "restart")]
+    assert all(not (a[0] <= b[0] and b[1] <= a[1]) for a in spans for b in spans if a != b)
+
+
+def test_recognised_words_are_never_treated_as_silence():
+    # 80~101초가 음량 기준으로는 무음이지만 85~98초에 말이 인식됐다
+    ws = words(*[("말", 85 + i, 85.6 + i) for i in range(13)])
+    out = protect_words([(80.0, 101.0), (110.0, 113.0)], ws, 0.7)
+    assert out[0] == (80.0, 85.0) and out[-2] == (97.6, 101.0) and out[-1] == (110.0, 113.0)
+    assert all(not (s < w["end"] and w["start"] < e) for s, e in out for w in ws)
+    # 인식 확신이 낮은 단어(환각 가능성)는 보호하지 않는다
+    ghost = [{"i": 0, "text": "음", "start": 111.0, "end": 111.5, "prob": 0.1}]
+    assert protect_words([(110.0, 113.0)], ghost, 0.7) == [(110.0, 113.0)]
