@@ -8,7 +8,7 @@
   :root {
     --bg: #14171b; --panel: #1c2026; --line: #2b313a; --text: #e9e6df; --muted: #8d95a1;
     --accent: #e3c68a; --cut: #c96a5b; --keep: #6f9c86;
-    --silence: #6b88b5; --filler: #b58a6b; --repeat: #a57fb8; --restart: #c96a5b; --manual: #d4b04c;
+    --silence: #6b88b5; --filler: #b58a6b; --repeat: #a57fb8; --restart: #c96a5b; --unclear: #7d8a94; --manual: #d4b04c;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
@@ -134,7 +134,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const TYPES = { silence: "무음", filler: "추임새", repeat: "반복", restart: "재시작", manual: "수동" };
+const TYPES = { silence: "무음", filler: "추임새", repeat: "반복", restart: "재시작", unclear: "불명확", manual: "수동" };
 const fmt = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, "0")}`; };
 let S = null, decisions = {}, manual = [], hidden = new Set(), skipOn = true, markStart = null, tab = "cuts";
 const player = $("player");

@@ -36,6 +36,11 @@ class TranscribeCfg(_Model):
     vad_filter: bool = True
     # 추임새를 지우지 않고 받아쓰도록 유도한다. 고유명사를 추가하면 인식률이 오른다.
     initial_prompt: str = "음, 어, 그러니까 오늘은 편하게 이야기해 보겠습니다."
+    # 재인식: Whisper 가 말하다 만 문장을 뒤 문장에 합치거나 단어 시각을 밀어 쓴 구간을
+    # 말소리 덩어리 단위로 따로 다시 인식한다(재촬영 앞부분을 드러내기 위함).
+    repair: bool = True
+    repair_min_rate: float = 0.8  # 초당 단어 수가 이보다 낮은 덩어리는 누락을 의심
+    repair_max_island: float = 30.0  # 이보다 긴 덩어리는 건드리지 않는다(배경음악 등)
 
 
 class SilenceCfg(_Model):

@@ -45,6 +45,55 @@ def speech_level(path: str) -> float | None:
     return float(m[-1]) if m else None
 
 
+def raw_silences(proj: Project) -> list[tuple[float, float]]:
+    """오디오 실측 무음 구간(단어 보호 적용 전)."""
+    cfg = proj.cfg.detect.silence
+    noise_db = cfg.noise_db
+    if cfg.adaptive:
+        level = speech_level(proj.p("audio.wav"))
+        if level is not None:
+            noise_db = min(noise_db, level - 20)
+    return measure_silences(proj.p("audio.wav"), noise_db, cfg.min_silence)
+
+
+def islands(silences: list[tuple[float, float]], duration: float, min_len: float = 0.3) -> list[tuple[float, float]]:
+    """무음 사이의 말소리 덩어리."""
+    out, pos = [], 0.0
+    for s, e in silences:
+        if s - pos >= min_len:
+            out.append((pos, s))
+        pos = max(pos, e)
+    if duration - pos >= min_len:
+        out.append((pos, duration))
+    return out
+
+
+def suspicious_islands(words: list[dict], isl: list[tuple[float, float]], min_rate: float, max_len: float) -> list[int]:
+    """인식 결과를 믿기 어려운 덩어리의 번호.
+
+    (a) 말소리 길이에 비해 단어가 너무 적다 → 말이 누락됐다
+    (b) 단어가 무음 한가운데 놓였다 → 시각이 밀렸다. 양옆 덩어리가 모두 의심 대상
+    """
+    mids = [(w["start"] + w["end"]) / 2 for w in words]
+    flagged: set[int] = set()
+    for n, (a, b) in enumerate(isl):
+        if b - a < 0.8 or b - a > max_len:
+            continue
+        count = sum(1 for m in mids if a <= m < b)
+        if count / (b - a) < min_rate:
+            flagged.add(n)
+    for m in mids:
+        if any(a <= m < b for a, b in isl):
+            continue
+        # 무음에 놓인 단어: 가장 가까운 앞뒤 덩어리를 의심한다
+        before = [n for n, (a, b) in enumerate(isl) if b <= m]
+        after = [n for n, (a, b) in enumerate(isl) if a > m]
+        for n in before[-1:] + after[:1]:
+            if isl[n][1] - isl[n][0] <= max_len:
+                flagged.add(n)
+    return sorted(flagged)
+
+
 def protect_words(silences: list[tuple[float, float]], words: list[dict], min_silence: float) -> list[tuple[float, float]]:
     """무음 구간에서 인식된 단어가 있는 부분을 뺀다.
 
@@ -103,6 +152,19 @@ def detect_fillers(words: list[dict], cfg) -> list[dict]:
             out.append(_cand("filler", s, e, "추임새", w["text"], "cut", w.get("prob", 1.0)))
         else:
             out.append(_cand("filler", s, e, "습관어(문맥 확인)", w["text"], "keep", 0.5))
+    return out
+
+
+def detect_unclear(words: list[dict], max_sec_per_char: float = 1.0) -> list[dict]:
+    """한 글자에 1초 넘게 걸린 '단어'. 실제 말이 아니라 숨소리·소음을 받아쓴 경우가 대부분이다."""
+    out = []
+    for i, w in enumerate(words):
+        t = norm(w["text"])
+        if not t or re.search(r"[0-9a-z]", t):  # 숫자·약어는 표기보다 길게 읽힌다
+            continue
+        if (w["end"] - w["start"]) / len(t) > max_sec_per_char:
+            s, e = _word_span(words, i, i)
+            out.append(_cand("unclear", s, e, "불명확한 소리 (숨소리·소음 가능)", w["text"], "cut", 0.6))
     return out
 
 
@@ -170,7 +232,10 @@ def build_candidates(words: list[dict], silences: list[tuple[float, float]], dur
     if cfg.silence.enabled:
         cands += detect_silence(silences, duration, cfg.silence)
     if cfg.filler.enabled:
-        cands += detect_fillers(words, cfg.filler)
+        fillers = detect_fillers(words, cfg.filler)
+        cands += fillers
+        # 길게 끈 추임새는 이미 추임새 후보다. 중복으로 올리지 않는다.
+        cands += [u for u in detect_unclear(words) if not any(f["start"] == u["start"] for f in fillers)]
     if cfg.repeat.enabled:
         found = detect_restarts(words, cfg.repeat) + detect_repeats(words, cfg.repeat)
         # 같은 구간을 두 탐지기가 함께 잡으면 더 넓은 쪽 하나만 남긴다.
@@ -191,12 +256,7 @@ def detect(proj: Project) -> list[dict]:
     transcript = proj.read("transcript.json")
     silences: list[tuple[float, float]] = []
     if cfg.silence.enabled:
-        noise_db = cfg.silence.noise_db
-        if cfg.silence.adaptive:
-            level = speech_level(proj.p("audio.wav"))
-            if level is not None:
-                noise_db = min(noise_db, level - 20)
-        silences = measure_silences(proj.p("audio.wav"), noise_db, cfg.silence.min_silence)
+        silences = raw_silences(proj)
         if cfg.silence.protect_words:
             silences = protect_words(silences, transcript["words"], cfg.silence.min_silence)
     cands = build_candidates(transcript["words"], silences, proj.info["duration"], cfg)

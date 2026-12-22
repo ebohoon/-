@@ -1,5 +1,5 @@
 from autoedit.config import DetectCfg
-from autoedit.detect import protect_words, build_candidates, detect_fillers, detect_repeats, detect_restarts, detect_silence
+from autoedit.detect import islands, suspicious_islands, protect_words, build_candidates, detect_fillers, detect_repeats, detect_restarts, detect_silence
 from autoedit.edit import approved_cuts
 from autoedit.timeline import TimeMap, keeps_from_cuts, merge_cuts, remap_words
 
@@ -122,3 +122,32 @@ def test_recognised_words_are_never_treated_as_silence():
     # 인식 확신이 낮은 단어(환각 가능성)는 보호하지 않는다
     ghost = [{"i": 0, "text": "음", "start": 111.0, "end": 111.5, "prob": 0.1}]
     assert protect_words([(110.0, 113.0)], ghost, 0.7) == [(110.0, 113.0)]
+
+
+def test_islands_and_suspicious_detection():
+    isl = islands([(0.0, 1.0), (5.0, 6.0), (8.2, 10.0), (14.0, 20.0)], 20.0)
+    assert isl == [(1.0, 5.0), (6.0, 8.2), (10.0, 14.0)]
+    normal = [("말", 1.0 + i * 0.5, 1.4 + i * 0.5) for i in range(8)]
+    # 두 번째 덩어리(2.2초)에 단어가 하나뿐이고, 세 번째 덩어리의 첫 단어가 무음(9.0)에 놓였다
+    ws = words(*normal, ("환자는", 6.2, 6.6), ("밀린말", 8.8, 9.2), *[("말", 10.0 + i * 0.5, 10.4 + i * 0.5) for i in range(8)])
+    assert suspicious_islands(ws, isl, 0.8, 30) == [1, 2]
+    assert suspicious_islands(words(*normal), [(1.0, 5.0)], 0.8, 30) == []
+    assert suspicious_islands([], [(0.0, 300.0)], 0.8, 30) == []  # 긴 덩어리는 건드리지 않는다
+
+
+def test_eos_flag_splits_sentences():
+    from autoedit.ko import split_sentences
+
+    ws = words(("그", 0, 0.2), ("환자는", 0.3, 0.7), ("그", 1.0, 1.2), ("환자는", 1.3, 1.7), ("왔다.", 1.8, 2.2))
+    ws[1]["eos"] = True
+    assert [s["text"] for s in split_sentences(ws)] == ["그 환자는", "그 환자는 왔다."]
+    assert len(detect_restarts(ws, D.repeat)) == 1
+
+
+def test_unclear_flags_implausibly_long_syllable():
+    from autoedit.detect import detect_unclear
+
+    ws = words(("겁니다.", 0, 0.5), ("규", 0.5, 1.8), ("40명의", 2.0, 5.5), ("음", 6.0, 7.4), ("환자는", 8.0, 8.5))
+    assert [c["text"] for c in detect_unclear(ws)] == ["규", "음"]
+    c = build_candidates(ws, [], 9.0, D)
+    assert [(x["type"], x["text"]) for x in c] == [("unclear", "규"), ("filler", "음")]  # 추임새와 중복되지 않는다

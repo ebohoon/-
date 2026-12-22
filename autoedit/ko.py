@@ -57,7 +57,7 @@ def split_sentences(words: list[dict], max_gap: float = 0.9) -> list[dict]:
         cur.append(w)
         nxt = words[idx + 1] if idx + 1 < len(words) else None
         gap = (nxt["start"] - w["end"]) if nxt else 0
-        if nxt is None or is_sentence_end(w["text"]) or gap > max_gap:
+        if nxt is None or w.get("eos") or is_sentence_end(w["text"]) or gap > max_gap:
             sentences.append(
                 {
                     "i": len(sentences),
