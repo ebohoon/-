@@ -1,0 +1,73 @@
+# 프리미엄 다큐멘터리·비주얼 에세이 스타일 (인사이트 채널 기본값)
+# 원칙: 차콜 배경, 흰 글자, 뮤트 골드 강조 하나. 상자·그림자·팝 효과 없이 글자와 여백으로 구성한다.
+name: visual_essay
+
+font_family: Pretendard
+font_fallbacks: ["Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic"]
+font_weight: 600
+
+text_color: "#F2EFE8"        # 순백보다 눈이 편한 따뜻한 흰색
+highlight_color: "#D4B678"   # 뮤트 골드. 형광색을 쓰지 않는다
+highlight_weight: 700
+box_color: "#0D0F12"
+box_opacity: 0.0              # 차콜 배경 위에서는 상자 없이 외곽선만 쓴다
+outline_color: "#0D0F12"
+outline_width: 0.0035
+fade_ms: 180                 # 등장·퇴장은 짧은 페이드만 (팝·바운스 없음)
+letter_spacing: -0.01
+line_height: 1.32
+
+caption:                     # 롱폼(16:9)
+  font_size: 0.044           # 영상 높이 대비 → 1080p 에서 약 48px
+  max_chars: 22
+  max_lines: 2
+  bottom_margin: 0.085
+  min_duration: 0.9
+  max_duration: 5.0
+  linger: 0.25
+
+caption_short:               # 숏폼(9:16)
+  font_size: 0.034           # 1920 높이에서 약 65px
+  max_chars: 13
+  max_lines: 2
+  bottom_margin: 0.06        # 플랫폼별 safe_bottom 위에 더해진다
+
+keywords:
+  max_per_line: 1
+  top_k: 12
+  repeat_gap: 20             # 같은 키워드는 20초 안에 다시 강조하지 않는다
+  highlight_numbers: true
+  always: []                 # 항상 강조할 단어
+  never: []                  # 강조하지 않을 단어
+
+title_bar:                   # 숏폼 상단 주제 한 줄
+  enabled: true
+  font_size: 0.030
+  top_margin: 0.11
+  max_chars: 16
+
+# ── 브랜드 색: 배경·장표·(이후) 썸네일이 모두 이 값을 쓴다
+brand:
+  background: "#17191D"      # 차콜
+  background_edge: "#0D0F12" # 가장자리로 갈수록 어두워진다
+  text: "#F2EFE8"
+  muted: "#A39E93"
+  accent: "#C6A769"          # 뮤트 골드
+
+# ── 레이아웃 (config.yaml 의 layout.enabled: true 일 때)
+layout:
+  transition: 0.6            # A↔B 전환 시간(초). 인물이 옆으로 비켜나고 장표가 나타난다
+  person_x: 0.5              # A: 인물 중심의 가로 위치
+  person_x_slide: 0.79       # B: 장표가 있을 때
+  person_height: 0           # 원본 프레임을 화면 높이의 몇 배로 놓을지. 0 = 머리 위치에 맞춰 자동
+  person_top: 0.12           # 자동일 때 머리 꼭대기가 놓일 높이
+  slide_x: 0.07
+  slide_y: 0.17
+  slide_width: 0.50
+  title_size: 0.062          # 화면 높이 대비
+  body_size: 0.036
+  short_person_top: 0.40     # 숏폼: 장표는 위, 인물은 아래(머리 꼭대기 높이)
+
+# 장표 폰트 파일을 직접 지정하려면(Windows 에서 Pretendard 를 쓰는 경우 등)
+# font_file: "C:/Users/<이름>/AppData/Local/Microsoft/Windows/Fonts/Pretendard-Medium.otf"
+# font_file_bold: "C:/Users/<이름>/AppData/Local/Microsoft/Windows/Fonts/Pretendard-Bold.otf"

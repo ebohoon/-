@@ -14,7 +14,9 @@ asr = ["faster-whisper>=1.0"]
 vision = ["mediapipe>=0.10.14", "opencv-python-headless>=4.8"]
 llm = ["anthropic>=1.0"]
 nlp = ["kiwipiepy>=0.17"]
-all = ["autoedit[asr,vision,llm,nlp]"]
+# 배경 제거·장표. GPU 를 쓰려면 onnxruntime 대신 onnxruntime-gpu(NVIDIA) 또는 onnxruntime-directml(Windows) 설치
+layout = ["onnxruntime>=1.17", "pillow>=10", "opencv-python-headless>=4.8"]
+all = ["autoedit[asr,vision,llm,nlp,layout]"]
 dev = ["pytest>=8"]
 
 [project.scripts]

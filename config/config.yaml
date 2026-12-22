@@ -1,7 +1,7 @@
 # autoedit 파이프라인 설정
 # 여기 없는 항목은 기본값을 쓴다(전체 목록: autoedit/config.py).
 
-style: calm_insight          # config/styles/<이름>.yaml
+style: visual_essay          # config/styles/<이름>.yaml (visual_essay | calm_insight | minimal_outline)
 
 paths:
   input_dir: input           # 원본 영상을 넣는 폴더 (읽기 전용으로만 사용)
@@ -13,8 +13,7 @@ transcribe:
   device: auto               # auto | cuda | cpu
   language: ko
   # 채널에서 자주 쓰는 고유명사를 넣으면 인식률이 오른다.
-  # AI 교육 채널 기준. 영상에 자주 나오는 도구·용어를 적어 두면 표기가 일정해진다.
-  initial_prompt: "음, 어, 그러니까 오늘은 인공지능 활용법을 이야기해 보겠습니다. ChatGPT, Claude, Gemini, 프롬프트, LLM, 에이전트, 생성형 AI, 파인튜닝, RAG."
+  initial_prompt: "음, 어, 그러니까 오늘은 AI 시대의 일과 사람에 대해 이야기해 보겠습니다. 인공지능, 생성형 AI, 에이전트, LLM, ChatGPT, Claude, 커리어, 자동화, 노동시장."
 
 detect:
   silence:
@@ -47,9 +46,18 @@ llm:
 
 metadata:
   channel_name: ""
-  channel_tone: "AI 교육 채널. 비전공자도 따라올 수 있게 쉽게 풀되, 근거와 원리를 짚는 지적이고 차분한 톤. 과장·낚시성 표현과 '충격', '역대급' 같은 단어 금지."
-  fixed_hashtags: ["AI교육", "인공지능"]
+  channel_tone: "AI 시대의 일, 인간, 미래사회를 해석하는 인사이트 채널. 현장 실무자의 관점에서 근거와 원리를 짚는 지적이고 차분한 톤. 도구 사용법 소개가 아니라 '무슨 의미인가'에 답한다. 과장·낚시성 표현과 '충격', '역대급' 같은 단어 금지."
+  fixed_hashtags: ["AI시대", "커리어", "미래사회"]
   description_footer: ""
+
+layout:
+  enabled: false             # true: 방 배경을 지우고 인물을 브랜드 배경·장표와 합성한다
+  slide_seconds: 12          # 끝 시각을 적지 않은 장표가 머무는 시간
+
+matte:
+  model: rvm                 # rvm(권장) | birefnet(느리지만 경계가 선명) | mediapipe(가벼움)
+  rvm_variant: mobilenetv3   # GPU 가 있으면 resnet50 (경계가 조금 더 깔끔)
+  device: auto               # auto | cuda(NVIDIA) | dml(Windows 의 모든 GPU) | cpu
 
 render:
   renderer: ffmpeg           # ffmpeg | remotion (remotion/ 에서 npm install 필요)

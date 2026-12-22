@@ -9,7 +9,7 @@ import logging
 from pathlib import Path
 
 from . import ffmpeg as ff
-from . import captions, detect, edit, ingest, metadata, render, shorts, transcribe
+from . import captions, compose, detect, edit, ingest, matte, metadata, render, shorts, transcribe
 from .config import Config
 from .project import STAGES, Project
 
@@ -22,9 +22,11 @@ class GateError(RuntimeError):
 
 BUILD_STEPS = [
     ("edit", edit.edit, "컷 편집·음량 정규화"),
+    ("matte", matte.matte, "인물 배경 제거"),
     ("captions", captions.captions, "자막·키워드"),
     ("shorts", shorts.shorts, "숏폼 후보 추출"),
     ("metadata", metadata.metadata, "제목·설명·해시태그"),
+    ("scenes", compose.scenes, "장면·장표 구성"),
     ("preview", render.preview, "미리보기 렌더링"),
 ]
 

@@ -147,6 +147,18 @@ def _default_platforms() -> dict[str, PlatformCfg]:
     }
 
 
+class MatteCfg(_Model):
+    model: Literal["rvm", "birefnet", "mediapipe"] = "rvm"
+    rvm_variant: Literal["mobilenetv3", "resnet50"] = "mobilenetv3"
+    device: Literal["auto", "cuda", "dml", "cpu"] = "auto"
+    downsample_ratio: float = 0.0  # 0 = 해상도에 맞춰 자동
+
+
+class LayoutCfg(_Model):
+    enabled: bool = False  # true: 배경을 지우고 인물을 브랜드 배경·장표와 합성한다
+    slide_seconds: float = 12.0  # 끝 시각을 적지 않은 장표가 머무는 시간
+
+
 class RenderCfg(_Model):
     renderer: Literal["ffmpeg", "remotion"] = "ffmpeg"
     remotion_dir: str = "remotion"
@@ -187,6 +199,41 @@ class TitleBarStyle(_Model):
     max_chars: int = 16
 
 
+class BrandStyle(_Model):
+    """브랜드 색. 배경·장표·썸네일이 모두 이 값을 쓴다."""
+
+    background: str = "#17191D"  # 차콜
+    background_edge: str = "#0D0F12"  # 가장자리로 갈수록 어두워진다
+    text: str = "#F2EFE8"
+    muted: str = "#A39E93"
+    accent: str = "#C6A769"  # 뮤트 골드
+
+
+class LayoutStyle(_Model):
+    """인물·장표 배치. 길이는 화면 폭(x)·높이(y, 글자 크기) 대비 비율."""
+
+    transition: float = 0.6  # 레이아웃 전환 시간(초)
+    person_x: float = 0.5  # A: 인물 중심의 가로 위치
+    person_x_slide: float = 0.79  # B: 장표가 있을 때
+    person_height: float = 0.0  # 원본 프레임을 화면 높이의 몇 배로 놓을지. 0 = 머리 위치에 맞춰 자동
+    person_top: float = 0.12  # 자동일 때 머리 꼭대기가 놓일 높이
+    slide_x: float = 0.07
+    slide_y: float = 0.17
+    slide_width: float = 0.50
+    title_size: float = 0.062
+    body_size: float = 0.036
+    note_size: float = 0.022
+    # 숏폼(9:16): 장표는 위, 인물은 아래
+    short_person_height: float = 0.0  # 0 = 자동
+    short_person_top: float = 0.40
+    short_slide_x: float = 0.08
+    short_slide_y: float = 0.17
+    short_slide_width: float = 0.84
+    short_title_size: float = 0.031
+    short_body_size: float = 0.021
+    short_note_size: float = 0.014
+
+
 class StyleCfg(_Model):
     name: str = "calm_insight"
     font_family: str = "Pretendard"
@@ -208,6 +255,10 @@ class StyleCfg(_Model):
     )
     keywords: KeywordStyle = KeywordStyle()
     title_bar: TitleBarStyle = TitleBarStyle()
+    brand: BrandStyle = BrandStyle()
+    layout: LayoutStyle = LayoutStyle()
+    font_file: str = ""  # 장표용 폰트 파일 경로(비우면 font_family 로 찾는다)
+    font_file_bold: str = ""
 
 
 class Config(_Model):
@@ -218,6 +269,8 @@ class Config(_Model):
     detect: DetectCfg = DetectCfg()
     edit: EditCfg = EditCfg()
     audio: AudioCfg = AudioCfg()
+    matte: MatteCfg = MatteCfg()
+    layout: LayoutCfg = LayoutCfg()
     shorts: ShortsCfg = ShortsCfg()
     reframe: ReframeCfg = ReframeCfg()
     llm: LLMCfg = LLMCfg()

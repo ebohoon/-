@@ -95,6 +95,38 @@ def cmd_watch(cfg, args):
         pass
 
 
+def cmd_doctor(cfg, args) -> int:
+    from . import doctor
+
+    info = doctor.system_info()
+    print(f"OS        {info['os']}")
+    print(f"CPU       {info['cpu']} ({info['cores']} 스레드)")
+    print(f"RAM       {info['ram_gb']} GB")
+    for g in info["gpus"] or [{"name": "없음(또는 확인 불가)", "vram_gb": None}]:
+        print(f"GPU       {g['name']}" + (f" · VRAM {g['vram_gb']} GB" if g.get("vram_gb") else ""))
+    print(f"FFmpeg    {'있음' if info['ffmpeg'] else '없음 — 설치 필요'} · FFmpeg 에 포함된 하드웨어 인코더(GPU 가 있어야 동작): {', '.join(info['hw_encoders']) or '없음'}")
+    print(f"ONNX      {', '.join(info['onnx_providers']) or '미설치'}")
+    print("\n권장 설정")
+    for line in doctor.recommend(info):
+        print(f"  - {line}")
+    return 0
+
+
+def cmd_matte_test(cfg, args) -> int:
+    from . import doctor
+
+    pipeline.setup(cfg)
+    results = doctor.matte_test(cfg, Path(args.video), args.start, args.seconds, [m.strip() for m in args.models.split(",") if m.strip()])
+    print(f"{'모델':<18}{'처리속도':>10}{'실시간배수':>10}{'떨림':>8}")
+    for r in results:
+        if "error" in r:
+            print(f"{r['model']:<18} 실패: {r['error']}")
+        else:
+            print(f"{r['model']:<18}{r['fps']:>8.1f}fps{r['realtime']:>9.2f}x{r['flicker']:>8.2f}")
+    print(f"\n합성 결과 영상: {cfg.workspace_dir / '_matte_test' / Path(args.video).stem}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="autoedit", description="AI 영상 편집 자동화")
     ap.add_argument("--config", help="설정 파일 (기본: config/config.yaml)")
@@ -133,6 +165,15 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_render)
 
     sub.add_parser("status", help="프로젝트별 진행 상태").set_defaults(fn=cmd_status)
+
+    sub.add_parser("doctor", help="PC 사양 점검과 권장 설정").set_defaults(fn=cmd_doctor)
+
+    p = sub.add_parser("matte-test", help="배경 제거 모델 비교(같은 구간을 여러 모델로 처리)")
+    p.add_argument("video")
+    p.add_argument("--start", type=float, default=0.0)
+    p.add_argument("--seconds", type=float, default=8.0)
+    p.add_argument("--models", default="rvm_mobilenetv3,rvm_resnet50,mediapipe", help="쉼표로 구분. birefnet 은 GPU 가 없으면 매우 느리다")
+    p.set_defaults(fn=cmd_matte_test)
 
     p = sub.add_parser("watch", help="입력 폴더를 감시하며 새 영상 자동 분석")
     p.add_argument("--interval", type=float, default=10)

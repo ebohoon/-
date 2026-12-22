@@ -92,6 +92,53 @@ output/<프로젝트>/
 
 새 스타일은 파일을 복사해 값만 바꾸면 된다 (`minimal_outline.yaml` 참고).
 
+## 레이아웃: 배경 제거 + 장표 (선택)
+
+방에서 그대로 찍은 영상의 배경을 지우고, 인물을 브랜드 배경(차콜)과 장표 위에 합성한다.
+`config/config.yaml` 에서 `layout.enabled: true` 로 켠다. 끄면 기존 방식(원본 화면 + 자막) 그대로다.
+
+| 레이아웃 | 화면 | 상태 |
+|---|---|---|
+| A | 배경을 지운 인물 중심 | 구현 |
+| B | 인물 + 장표 (롱폼: 장표 왼쪽·인물 오른쪽 / 숏폼: 장표 위·인물 아래) | 구현 |
+| C | 핵심 문장·숫자 풀스크린 | 예정 |
+| D | 자료 영상 + 내레이션(사용자가 지정한 파일) | 예정 |
+
+```bash
+pip install -e ".[layout]"
+autoedit doctor                       # PC 사양과 권장 설정
+autoedit matte-test input/촬영본.mp4 --start 10 --seconds 8   # 배경 제거 모델 비교
+```
+
+`matte-test` 는 같은 구간을 모델별로 처리해 속도·떨림 수치와 합성 영상을 `workspace/_matte_test/` 에 만든다.
+영상을 직접 보고 `matte.model` 을 고른다.
+
+| 모델 | 특징 | 라이선스 |
+|---|---|---|
+| `rvm` (기본) | 영상 전용. 앞 프레임을 기억해 떨림이 적고 빠르다. `rvm_variant: resnet50` 은 경계가 조금 더 깔끔하다 | GPL-3.0 |
+| `birefnet` | 경계가 가장 선명하지만 프레임을 따로 처리해 매우 느리다(GPU 권장) | MIT |
+| `mediapipe` | 가장 가볍다. 배경이 비쳐 남는 경우가 있다 | Apache-2.0 |
+
+MatAnyone 은 비상업 라이선스(S-Lab License 1.0)라 수익화 채널에 쓸 수 없어 제외했다.
+Windows 에서 GPU 를 쓰려면 `onnxruntime` 대신 `onnxruntime-gpu`(NVIDIA) 또는 `onnxruntime-directml`(그 외 GPU)을 설치한다.
+
+**장표 쓰기** — 첫 `build` 가 `workspace/<프로젝트>/slides.md` 틀을 만든다(문장별 시각이 참고용으로 들어 있다).
+
+```markdown
+## 00:12 | AI가 대체하는 것은 직무가 아니라 과업이다
+- 직무는 **수십 개의 과업** 묶음이다
+- 자동화는 과업 단위로 일어난다
+> 출처: …
+~ 00:31
+
+## "지능이 무료가 되면" | 무엇이 비싸질까
+- 판단과 책임
+```
+
+제목 앞은 편집본 기준 시각이거나, 따옴표 안의 말이 나오는 순간이다. `**굵게**` 는 강조색이 된다.
+고친 뒤 `autoedit build <프로젝트> --from scenes` 로 미리보기만 다시 만든다(컷·배경 제거는 다시 하지 않는다).
+색·위치·글자 크기는 `config/styles/visual_essay.yaml` 의 `brand`, `layout` 에서 바꾼다.
+
 ### LLM 사용 (선택)
 
 ```bash

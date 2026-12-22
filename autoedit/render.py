@@ -11,6 +11,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from . import compose
 from . import ffmpeg as ff
 from .captions import cues_for, resolve_font, to_ass, to_srt
 from .config import PlatformCfg
@@ -68,17 +69,22 @@ def render_clip(proj: Project, job: dict, out: Path, *, preview: bool = False) -
     keywords = (proj.read("keywords.json") or {}).get("keywords", [])
     cues = cues_for(words, keywords, style, pf.kind, start, end if pf.kind == "short" else None)
 
-    # 1) 화면 비율 맞추기
-    if pf.kind == "short":
+    # 1) 화면 구성: 레이아웃 합성(배경 제거) 또는 원본 화면 그대로
+    layout = cfg.layout.enabled and proj.p("alpha.mp4").exists()
+    inputs = ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(proj.p("edited.mp4"))]
+    if layout:
+        inputs, graph, stats = compose.stage(proj, pf.kind, w, h, fps, start, end, work)
+        vf = "[stage]null"
+    elif pf.kind == "short":
         vf, stats = reframe_filter(
             proj.p("edited.mp4"), start, end, info["width"], info["height"], fps,
             w, h, cfg.reframe, cfg.path("models_dir"), work / "crop.cmd",
         )
+        vf = f"fps={fps},{vf},setsar=1"
     else:
         # 비율이 다르면 잘라내지 않고 여백을 둔다(롱폼은 화면 정보를 보존).
-        vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+        vf = f"fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
         stats = {"mode": "fit"}
-    vf = f"fps={fps},{vf},setsar=1"
 
     use_remotion = cfg.render.renderer == "remotion" and not preview
     bar = job.get("bar", "") if pf.kind == "short" else ""
@@ -95,8 +101,9 @@ def render_clip(proj: Project, job: dict, out: Path, *, preview: bool = False) -
     target = work / "base.mp4" if use_remotion else out
     ff.ffmpeg(
         [
-            "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(proj.p("edited.mp4")),
-            "-vf", vf, *enc, "-pix_fmt", "yuv420p",
+            *inputs,
+            *(["-filter_complex", f"{graph};{vf}[vout]", "-map", "[vout]", "-map", "0:a", "-t", f"{end - start:.3f}"] if layout else ["-vf", vf]),
+            *enc, "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "96k" if preview else cfg.audio.bitrate, "-ar", "48000",
             "-movflags", "+faststart",
         ],

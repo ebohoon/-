@@ -18,9 +18,11 @@ STAGES = [
     "detect",
     "cut_review",  # 검수 게이트 1
     "edit",
+    "matte",
     "captions",
     "shorts",
     "metadata",
+    "scenes",
     "preview",
     "final_review",  # 검수 게이트 2
     "render",

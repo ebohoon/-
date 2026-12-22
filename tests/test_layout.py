@@ -1,0 +1,119 @@
+"""레이아웃 A/B: 장표 문법, 인물 이동 곡선, 그리고 실제 FFmpeg 합성."""
+
+import shutil
+
+import numpy as np
+import pytest
+
+from autoedit import compose, ffmpeg as ff, matte, pipeline
+from autoedit.compose import _ramp, parse_slides
+
+from .conftest import words
+
+WS = words(("직무는", 1.0, 1.5), ("과업의", 1.6, 2.1), ("묶음이다.", 2.2, 2.9), ("자동화는", 20.0, 20.6), ("과업", 20.7, 21.0), ("단위로", 21.1, 21.6), ("일어난다.", 21.7, 22.4))
+
+MD = """<!-- 안내문 안의
+## 00:01 | 이것은 예시라서 무시된다
+-->
+## 00:05 | 첫 장표
+- 항목 **강조**
+> 출처
+~ 00:12
+
+## "과업 단위로" | 둘째 장표
+- a
+## 99:00 | 영상 밖
+## 모름 | 시각 없음
+"""
+
+
+def test_parse_slides_times_phrases_and_limits():
+    slides, warnings = parse_slides(MD, WS, 60.0, 15.0)
+    assert [(s["id"], s["start"], s["end"], s["title"]) for s in slides] == [("slide01", 5.0, 12.0, "첫 장표"), ("slide02", 20.7, 35.7, "둘째 장표")]
+    assert slides[0]["bullets"] == ["항목 **강조**"] and slides[0]["note"] == "출처"
+    assert len(warnings) == 2
+    # 끝 시각이 없으면 다음 장표 전까지만
+    slides, _ = parse_slides("## 00:05 | a\n## 00:09 | b\n", WS, 60.0, 15.0)
+    assert (slides[0]["end"], slides[1]["end"]) == (9.0, 24.0)
+
+
+def test_ramp_is_smooth_and_bounded():
+    expr = _ramp(4.0, 16.0, 0.5)
+
+    def at(t):
+        clip = lambda x, a, b: max(a, min(b, x))
+        store = {}
+        st = lambda i, v: store.__setitem__(i, v) or v
+        return eval(expr, {"clip": clip, "min": min, "st": st, "ld": lambda i: store[i], "t": t})
+
+    assert [round(at(t), 3) for t in (3.9, 4.0, 4.25, 4.5, 10, 15.75, 16.0, 17)] == [0, 0, 0.5, 1, 1, 0.5, 0, 0]
+
+
+def test_slide_png_uses_brand_tokens(cfg, tmp_path):
+    pytest.importorskip("PIL")
+    try:
+        compose.font_file(cfg.style_cfg, True)
+    except RuntimeError:
+        pytest.skip("한글 폰트 없음")
+    from PIL import Image
+
+    slide = {"title": "제목", "bullets": ["항목 **강조**"], "note": ""}
+    img = np.array(Image.open(compose.draw_slide(cfg.style_cfg, slide, 640, 360, "longform", tmp_path / "s.png")))
+    colors = {tuple(c) for c in img[img[..., 3] == 255][:, :3]}
+    assert compose._rgb(cfg.style_cfg.brand.accent) in colors and compose._rgb(cfg.style_cfg.brand.text) in colors
+    assert img[..., 3][:, 400:].max() == 0  # 장표는 왼쪽 영역 안에 머문다(오른쪽은 인물 자리)
+    bg = np.array(Image.open(compose.draw_background(cfg.style_cfg, 320, 180, tmp_path / "bg.png")))
+    assert bg[90, 160].sum() > bg[2, 2].sum()  # 가운데가 더 밝다
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg 필요")
+def test_layout_pipeline_composites_person_and_slide(cfg, monkeypatch):
+    """배경 제거 모델만 가짜(가운데 사각형)로 바꾸고 나머지는 실제로 돌린다."""
+    pytest.importorskip("PIL")
+    try:
+        compose.font_file(cfg.style_cfg, True)
+    except RuntimeError:
+        pytest.skip("한글 폰트 없음")
+    from tests.test_pipeline_e2e import make_project
+
+    class Box:
+        def __init__(self, *a):
+            pass
+
+        def __call__(self, frame):
+            a = np.zeros(frame.shape[:2], np.uint8)
+            h, w = a.shape
+            a[h // 4 :, w * 2 // 5 : w * 3 // 5] = 255
+            return a
+
+    monkeypatch.setitem(matte.BACKENDS, "rvm", Box)
+    cfg.layout.enabled = True
+    proj = make_project(cfg)
+    pipeline.approve(proj, "cuts")
+    pipeline.build(proj)
+    st = proj.read("matte.json")
+    assert abs(st["person"]["cx"] - 0.5) < 0.02 and abs(st["person"]["top"] - 0.25) < 0.03
+    assert proj.p("slides.md").exists() and proj.read("scenes.json")["slides"] == []  # 틀만 있고 장표는 없다
+
+    with proj.p("slides.md").open("a", encoding="utf-8") as f:
+        f.write("\n## 00:02 | 테스트 장표\n- 항목\n~ 00:10\n")
+    pipeline.build(proj, "scenes")
+    assert not proj.done("final_review") and len(proj.read("scenes.json")["slides"]) == 1
+    pipeline.approve(proj, "final")
+    res = {r["id"]: r for r in pipeline.final_render(proj, ["youtube"])}
+    out = res["longform"]["file"]
+    assert res["longform"]["reframe"]["mode"] == "layout"
+
+    def frame(t):
+        import subprocess
+
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", out, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+        return np.frombuffer(raw, np.uint8).reshape(360, 640, 3).astype(int)
+
+    bg = np.array(compose._rgb(cfg.style_cfg.brand.background))
+    is_bg = lambda px: np.abs(px - bg).max() < 22
+    a, b = frame(1.0), frame(6.0)
+    assert not is_bg(a[200, 320]) and is_bg(a[200, 500]) and is_bg(a[20, 20])  # A: 인물 가운데, 원래 배경은 사라졌다
+    assert is_bg(b[200, 320]) and not is_bg(b[200, 505])  # B: 인물이 오른쪽으로 비켰다
+    assert (np.abs(b[60:160, 40:330] - bg).max(axis=2) > 60).mean() > 0.01  # 왼쪽에 장표 글자가 있다
+    assert abs(ff.probe(out)["duration"] - proj.read("edl.json")["duration"]) < 0.2

@@ -26,6 +26,14 @@ def md5(path):
 
 @pytest.fixture
 def project(cfg):
+    return make_project_src(cfg)
+
+
+def make_project(cfg):
+    return make_project_src(cfg)[0]
+
+
+def make_project_src(cfg):
     cfg.shorts.min_duration, cfg.shorts.max_duration, cfg.shorts.target_duration = 8, 20, 12
     cfg.render.preview_height = 180
     cfg.render.platforms = {
