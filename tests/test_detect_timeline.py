@@ -151,3 +151,18 @@ def test_unclear_flags_implausibly_long_syllable():
     assert [c["text"] for c in detect_unclear(ws)] == ["규", "음"]
     c = build_candidates(ws, [], 9.0, D)
     assert [(x["type"], x["text"]) for x in c] == [("unclear", "규"), ("filler", "음")]  # 추임새와 중복되지 않는다
+
+
+def test_caption_corrections_keep_timing_of_untouched_words():
+    from autoedit.timeline import apply_corrections, distribute
+
+    old = "이 파티에는 천왕과 귀족 구성원만이".split()
+    assert distribute(old, "이 파티에는 천황과 귀족 구성원만이".split()) == ["이", "파티에는", "천황과", "귀족", "구성원만이"]
+    assert distribute(old, "이 파티에는 천황과 그 귀족 구성원만이".split()) == ["이", "파티에는", "천황과 그", "귀족", "구성원만이"]
+    assert distribute(old, "이 파티에는 귀족 구성원만이".split()) == ["이", "파티에는", "", "귀족", "구성원만이"]
+    assert distribute(old, "사실 이 파티에는 천왕과 귀족 구성원만이".split())[0] == "사실 이"
+    assert " ".join(distribute(old, "전혀 다른 문장".split())).split() == ["전혀", "다른", "문장"]
+
+    ws = words(("천왕과", 1.0, 2.0), ("귀족", 2.0, 2.5), ("지울말", 2.5, 3.0))
+    out = apply_corrections(ws, {"0": "천황과 그", "2": ""})
+    assert [(w["text"], w["start"], w["end"], w["src_i"]) for w in out] == [("천황과", 1.0, 1.75, 0), ("그", 1.75, 2.0, 0), ("귀족", 2.0, 2.5, 1)]

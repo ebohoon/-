@@ -79,7 +79,7 @@ def build_cues(words: list[dict], style: CaptionStyle, offset: float = 0.0) -> l
         end = max(end, start + style.min_duration)
         if nxt_start is not None:
             end = min(end, nxt_start)
-        tokens = [{"text": w["text"], "hl": False, "t": round(w["start"] - offset, 3)} for w in g]
+        tokens = [{"text": w["text"], "hl": False, "t": round(w["start"] - offset, 3), "src": w.get("src_i", w.get("i"))} for w in g]
         cues.append(
             {
                 "start": round(max(0.0, start), 3),
@@ -232,6 +232,18 @@ def to_ass(cues: list[dict], style: StyleCfg, width: int, height: int, kind: str
 
 
 # ---------------------------------------------------------------- 단계
+def write_captions(proj: Project) -> list[dict]:
+    """captions.json / .srt 를 현재 대본·키워드로 다시 쓴다(단계 상태는 건드리지 않는다)."""
+    from . import ffmpeg as ff
+
+    words = proj.read("transcript_edited.json")["words"]
+    keywords = (proj.read("keywords.json") or {}).get("keywords", [])
+    cues = cues_for(words, keywords, proj.cfg.style_cfg, "longform")
+    proj.write("captions.json", {"cues": cues})
+    ff.safe_output(proj.p("captions.srt")).write_text(to_srt(cues), encoding="utf-8")
+    return cues
+
+
 def captions(proj: Project) -> dict:
     style = proj.cfg.style_cfg
     words = proj.read("transcript_edited.json")["words"]
@@ -243,11 +255,6 @@ def captions(proj: Project) -> dict:
     else:
         keywords = extract_keywords(words, ks.top_k, ks.always, ks.never)
         proj.write("keywords.json", {"keywords": keywords, "edited": False})
-    cues = cues_for(words, keywords, style, "longform")
-    proj.write("captions.json", {"cues": cues})
-    srt = proj.p("captions.srt")
-    from . import ffmpeg as ff
-
-    ff.safe_output(srt).write_text(to_srt(cues), encoding="utf-8")
+    cues = write_captions(proj)
     proj.mark("captions")
     return {"cues": len(cues), "keywords": keywords}

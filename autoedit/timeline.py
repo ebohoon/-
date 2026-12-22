@@ -99,5 +99,53 @@ def remap_words(words: list[dict], tm: TimeMap, spoken_cuts: list[tuple[float, f
         e_out = min(s_out + dur, tm.offsets[i] + (ke - ks))
         if out and s_out < out[-1]["start"]:
             s_out = out[-1]["start"]
-        out.append({**w, "i": len(out), "src_i": w["i"], "start": round(s_out, 3), "end": round(max(e_out, s_out + 0.02), 3)})
+        out.append({**w, "i": len(out), "src_i": w.get("src_i", w["i"]), "start": round(s_out, 3), "end": round(max(e_out, s_out + 0.02), 3)})
     return out
+
+
+def apply_corrections(words: list[dict], corrections: dict[str, str]) -> list[dict]:
+    """자막 교정을 원본 단어에 적용한다. 키는 원본 단어 번호.
+
+    빈 문자열이면 단어를 지우고, 공백이 들어 있으면 글자 수 비율로 시간을 나눠 여러 단어로 만든다.
+    음성·컷에는 영향이 없다(텍스트만 바뀐다).
+    """
+    out = []
+    for w in words:
+        text = corrections.get(str(w["i"]))
+        if text is None:
+            out.append({**w, "src_i": w["i"]})
+            continue
+        tokens = text.split()
+        if not tokens:
+            continue
+        total, pos = sum(len(t) for t in tokens), w["start"]
+        for t in tokens:
+            d = (w["end"] - w["start"]) * len(t) / total
+            out.append({**w, "text": t, "start": round(pos, 3), "end": round(pos + d, 3), "src_i": w["i"], "prob": 1.0})
+            pos += d
+    return out
+
+
+def distribute(old: list[str], new: list[str]) -> list[str]:
+    """고친 문장의 어절을 원래 단어 자리에 맞춰 담는다(자리마다 문자열 하나).
+
+    바뀌지 않은 어절은 제자리에 두고, 끼워 넣은 어절은 바로 앞 단어 자리에 붙여
+    나머지 단어의 타이밍이 밀리지 않게 한다. 지운 어절의 자리는 빈 문자열이 된다.
+    """
+    from difflib import SequenceMatcher
+
+    slots: list[list[str]] = [[] for _ in old]
+    if not old:
+        return []
+    for tag, i1, i2, j1, j2 in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                slots[i1 + k].append(new[j1 + k])
+        elif tag == "insert":
+            # opcode 는 순서대로 오므로 맨 앞 삽입도 첫 자리에 먼저 들어간다.
+            slots[max(0, i1 - 1)].extend(new[j1:j2])
+        elif tag == "replace":
+            n = i2 - i1
+            for k, tok in enumerate(new[j1:j2]):
+                slots[i1 + min(k, n - 1)].append(tok)
+    return [" ".join(x) for x in slots]

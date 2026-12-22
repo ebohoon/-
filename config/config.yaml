@@ -13,7 +13,8 @@ transcribe:
   device: auto               # auto | cuda | cpu
   language: ko
   # 채널에서 자주 쓰는 고유명사를 넣으면 인식률이 오른다.
-  initial_prompt: "음, 어, 그러니까 오늘은 편하게 이야기해 보겠습니다."
+  # AI 교육 채널 기준. 영상에 자주 나오는 도구·용어를 적어 두면 표기가 일정해진다.
+  initial_prompt: "음, 어, 그러니까 오늘은 인공지능 활용법을 이야기해 보겠습니다. ChatGPT, Claude, Gemini, 프롬프트, LLM, 에이전트, 생성형 AI, 파인튜닝, RAG."
 
 detect:
   silence:
@@ -46,8 +47,8 @@ llm:
 
 metadata:
   channel_name: ""
-  channel_tone: "지적이고 차분한 인사이트 채널. 과장·낚시성 표현 금지."
-  fixed_hashtags: []
+  channel_tone: "AI 교육 채널. 비전공자도 따라올 수 있게 쉽게 풀되, 근거와 원리를 짚는 지적이고 차분한 톤. 과장·낚시성 표현과 '충격', '역대급' 같은 단어 금지."
+  fixed_hashtags: ["AI교육", "인공지능"]
   description_footer: ""
 
 render:

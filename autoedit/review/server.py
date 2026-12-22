@@ -10,7 +10,10 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from ..captions import write_captions
+from ..edit import remap_transcript
 from ..project import Project
+from ..timeline import distribute
 
 STATIC = Path(__file__).parent / "static"
 _RANGE = re.compile(r"bytes=(\d*)-(\d*)")
@@ -27,6 +30,15 @@ def build_state(proj: Project) -> dict:
         "metadata": proj.read("metadata.json"),
         "previews": proj.read("previews.json", []),
         "keywords": (proj.read("keywords.json") or {}).get("keywords", []),
+        "captions": [
+            {
+                "start": c["start"],
+                "end": c["end"],
+                "text": " ".join(t["text"] for line in c["lines"] for t in line),
+                "src": [t.get("src") for line in c["lines"] for t in line],
+            }
+            for c in (proj.read("captions.json") or {}).get("cues", [])
+        ],
     }
 
 
@@ -77,6 +89,35 @@ def save_final(proj: Project, body: dict) -> dict:
     else:
         proj.unmark("final_review")
     return {"ok": True, "next": proj.next_stage()}
+
+
+def save_captions(proj: Project, body: dict) -> dict:
+    """자막 오타 교정. 텍스트만 바뀌므로 컷·영상은 그대로이고 미리보기만 다시 만들면 된다."""
+    if not proj.done("captions"):
+        return {"ok": False, "error": "자막이 아직 없습니다. build 를 먼저 실행하세요."}
+    current = {tuple(c["src"]): c for c in build_state(proj)["captions"]}
+    corrections = proj.read("corrections.json", {}) or {}
+    changed = 0
+    for cue in body.get("cues", []):
+        src = tuple(cue.get("src") or [])
+        text = " ".join(str(cue.get("text", "")).split())
+        if src not in current or current[src]["text"] == text or any(i is None for i in src):
+            continue
+        # 한 단어가 여러 어절로 나뉘어 있으면(이전 교정) 자리 하나로 묶는다.
+        slots: dict[int, list[str]] = {}
+        for i, tok in zip(src, current[src]["text"].split()):
+            slots.setdefault(i, []).append(tok)
+        old = [" ".join(v) for v in slots.values()]
+        for i, before, after in zip(slots, old, distribute(old, text.split())):
+            if after != before:
+                corrections[str(i)] = after
+        changed += 1
+    if changed:
+        proj.write("corrections.json", corrections)
+        remap_transcript(proj)
+        write_captions(proj)
+        proj.unmark("preview")  # 미리보기·최종 승인은 다시 필요하다
+    return {"ok": True, "changed": changed, "next": proj.next_stage()}
 
 
 def make_handler(proj: Project):
@@ -160,6 +201,8 @@ def make_handler(proj: Project):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if self.path == "/api/cuts":
                     return self._json(save_cuts(proj, body))
+                if self.path == "/api/captions":
+                    return self._json(save_captions(proj, body))
                 if self.path == "/api/final":
                     return self._json(save_final(proj, body))
             except (ValueError, KeyError, TypeError) as e:

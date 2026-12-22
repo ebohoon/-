@@ -101,6 +101,7 @@ output/<프로젝트>/<플랫폼>/*.mp4 (+ .srt, 업로드용 .txt)
 | `candidates.json` | 삭제 후보 | ✕ |
 | `review.json` | 컷 결정(`decisions`, `manual`), 승인 여부 | 검수 화면 |
 | `edl.json` | 남긴 구간, 길이, 음량 측정값 | ✕ |
+| `corrections.json` | 자막 교정(원본 단어 번호 → 고친 글자) | 검수 화면 |
 | `keywords.json` | 강조 키워드 (`edited: true` 로 두면 재생성 안 함) | ○ |
 | `shorts.json` | 숏폼 후보(구간·제목·선정 이유·선택 여부) | 검수 화면 |
 | `metadata.json` | 제목 후보·설명·해시태그·챕터 | 검수 화면 |

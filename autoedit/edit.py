@@ -9,7 +9,7 @@ import shutil
 
 from . import ffmpeg as ff
 from .project import Project
-from .timeline import TimeMap, keeps_from_cuts, remap_words
+from .timeline import TimeMap, apply_corrections, keeps_from_cuts, remap_words
 
 log = logging.getLogger("autoedit.edit")
 
@@ -72,6 +72,17 @@ def measure_loudness(source: str, graph: str, label: str, a, script_path) -> dic
     if any("inf" in str(data[k]) for k in ("input_i", "input_tp", "input_thresh")):
         return None
     return data
+
+
+def remap_transcript(proj: Project) -> list[dict]:
+    """원본 대본(+자막 교정)을 편집본 타임라인으로 옮긴다. 영상은 건드리지 않는다."""
+    edl = proj.read("edl.json")
+    tm = TimeMap([(k["start"], k["end"]) for k in edl["keeps"]])
+    words = apply_corrections(proj.read("transcript.json")["words"], proj.read("corrections.json", {}) or {})
+    spoken = approved_cuts(proj.read("candidates.json", []), proj.read("review.json", {}) or {}, spoken_only=True)
+    out = remap_words(words, tm, spoken)
+    proj.write("transcript_edited.json", {"words": out})
+    return out
 
 
 def measure_output(path) -> float | None:
@@ -137,6 +148,6 @@ def edit(proj: Project) -> dict:
     proj.write("edl.json", edl)
     # 편집본이 바뀌면 이전 얼굴 추적 결과는 쓸 수 없다.
     shutil.rmtree(proj.p("render"), ignore_errors=True)
-    proj.write("transcript_edited.json", {"words": remap_words(transcript["words"], tm, approved_cuts(candidates, review, spoken_only=True))})
+    remap_transcript(proj)
     proj.mark("edit")
     return edl

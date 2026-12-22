@@ -104,6 +104,18 @@ def test_full_pipeline(project, cfg):
     for p in state["previews"]:
         assert (proj.p("previews") / p["file"]).stat().st_size > 1000
 
+    # 자막 교정: 텍스트만 바뀌고 미리보기만 다시 만들면 된다
+    from autoedit.review.server import save_captions
+
+    cue = next(c for c in state["captions"] if "전략은" in c["text"])
+    res = save_captions(proj, {"cues": [{"src": cue["src"], "text": cue["text"].replace("전략은", "좋은 전략은")}]})
+    assert res == {"ok": True, "changed": 1, "next": "preview"}
+    assert "좋은 전략은" in proj.p("captions.srt").read_text(encoding="utf-8")
+    assert abs(ff.probe(proj.p("edited.mp4"))["duration"] - edl["duration"]) < 0.1  # 영상은 그대로
+    assert proj.read("shorts.json") == shorts  # 숏폼 선택도 그대로
+    pipeline.build(proj)
+    assert save_captions(proj, {"cues": [{"src": [999999], "text": "x"}]})["changed"] == 0
+
     # 게이트 2: 승인 전에는 최종 렌더링되지 않는다
     with pytest.raises(pipeline.GateError):
         pipeline.final_render(proj)

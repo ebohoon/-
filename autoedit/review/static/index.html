@@ -51,6 +51,9 @@
   .clip video { aspect-ratio: 9/16; object-fit: contain; }
   .clip.off { opacity: .45; }
   .clip .meta { color: var(--muted); font-size: 12px; margin: 6px 0; }
+  .caprow { display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .caprow .time { padding: 4px 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  input.dirty { border-color: var(--accent); }
   .hidden { display: none !important; }
   code { background: #0e1013; padding: 2px 6px; border-radius: 4px; }
   h2 { font-size: 14px; margin: 0 0 10px; font-weight: 600; }
@@ -114,6 +117,10 @@
       </div>
       <h2 style="margin-top:18px">숏폼 후보</h2>
       <div class="clips" id="clips"></div>
+      <h2 style="margin-top:18px">자막 교정</h2>
+      <p class="note">오인식된 글자를 고칩니다. 시각을 누르면 해당 위치를 재생합니다. 띄어쓰기를 바꾸면 줄바꿈도 다시 계산됩니다. 저장 후 <code id="rebuildCmd"></code> 로 미리보기를 갱신하세요.</p>
+      <div class="row"><button id="saveCaps">자막 저장</button><span class="note" id="capInfo"></span></div>
+      <div id="capList" class="panel" style="max-height:420px;overflow:auto;margin-top:10px"></div>
     </div>
   </section>
   <section class="panel">
@@ -217,11 +224,32 @@ function renderFinal() {
     box.append(vid, head, title, el("div", "meta", s.reason));
     clips.appendChild(box);
   }
+  $("rebuildCmd").textContent = `autoedit build ${S.project.id}`;
+  const capList = $("capList"); capList.textContent = "";
+  for (const c of S.captions) {
+    const row = el("div", "caprow");
+    const time = el("button", "time", fmt(c.start));
+    time.addEventListener("click", () => { const v = $("longPreview"); v.currentTime = c.start; v.play(); });
+    const input = el("input"); input.type = "text"; input.value = c.text; input.dataset.orig = c.text;
+    input.addEventListener("input", () => { c.edited = input.value; input.classList.toggle("dirty", input.value !== c.text); updateCapInfo(); });
+    row.append(time, input); capList.appendChild(row);
+  }
+  updateCapInfo();
   const m = S.metadata || {};
   $("mTitle").value = m.title || ""; $("mDesc").value = m.description || ""; $("mTags").value = (m.hashtags || []).join(" ");
   const opts = $("titleOptions"); opts.textContent = "";
   for (const t of m.titles || []) { const b = el("button", null, t); b.addEventListener("click", () => $("mTitle").value = t); opts.appendChild(b); }
   $("kw").textContent = S.keywords.join(" · ") || "없음";
+}
+
+function dirtyCaps() { return S.captions.filter((c) => c.edited != null && c.edited !== c.text); }
+function updateCapInfo() { const n = dirtyCaps().length; $("capInfo").textContent = n ? `수정 ${n}건 (저장 전)` : ""; $("saveCaps").disabled = !n; }
+async function saveCaps() {
+  const cues = dirtyCaps().map((c) => ({ src: c.src, text: c.edited }));
+  const res = await (await fetch("/api/captions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cues }) })).json();
+  if (!res.ok) return toast(res.error || "저장 실패");
+  toast(`자막 ${res.changed}건 수정 — autoedit build ${S.project.id}`);
+  await load("final");
 }
 
 function setTab(t) {
@@ -266,6 +294,7 @@ $("approve").addEventListener("click", () => {
   if (tab === "cuts" && S.project.stages.edit && !confirm("컷을 다시 승인하면 이후 산출물(편집본·미리보기)을 다시 만들어야 합니다. 계속할까요?")) return;
   save(true);
 });
+$("saveCaps").addEventListener("click", saveCaps);
 $("tabCuts").addEventListener("click", () => setTab("cuts"));
 $("tabFinal").addEventListener("click", () => setTab("final"));
 $("skip").addEventListener("click", () => { skipOn = !skipOn; $("skip").classList.toggle("on", skipOn); $("skip").textContent = "컷 적용 재생: " + (skipOn ? "켬" : "끔"); });

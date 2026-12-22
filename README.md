@@ -52,6 +52,8 @@ autoedit render <프로젝트>          # output/<프로젝트>/youtube|youtube_
 | `autoedit render <p> --platform youtube` | 특정 플랫폼만 렌더링 |
 | `autoedit approve <p> cuts\|final` | 화면 없이 승인 (자동화용) |
 
+최종 검수 화면의 **자막 교정**에서 오인식된 글자를 고칠 수 있다. 텍스트만 바뀌므로 컷·영상은 그대로이고, 저장 후 `autoedit build <프로젝트>` 가 미리보기만 다시 만든다. 교정 내용은 `corrections.json` 에 남아 컷을 다시 해도 유지된다.
+
 ### 결과물
 
 ```

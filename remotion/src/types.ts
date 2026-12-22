@@ -1,6 +1,6 @@
 // autoedit/render.py 가 넘겨주는 props. 스타일 값은 config/styles/*.yaml 에서 온다.
 
-export type Token = { text: string; hl: boolean; t: number };
+export type Token = { text: string; hl: boolean; t: number; src?: number | null };
 export type Cue = { start: number; end: number; lines: Token[][] };
 
 export type CaptionStyle = {
